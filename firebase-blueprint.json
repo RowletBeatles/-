@@ -1,0 +1,309 @@
+{
+  "entities": {
+    "AdminProfile": {
+      "title": "AdminProfile",
+      "description": "Verified administrator profile keyed by Firebase Auth UID. Presence of this document grants admin privileges across the application.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID matching the document ID.",
+          "maxLength": 128
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercase verified Google email of the administrator.",
+          "maxLength": 160
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Display name from Google account.",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "description": "Optional profile avatar URL.",
+          "maxLength": 500
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin"],
+          "description": "Administrator privilege level."
+        },
+        "grantedBy": {
+          "type": "string",
+          "description": "Email or system source that authorized this administrator.",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when admin access was activated."
+        },
+        "lastLoginAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the most recent verified admin sign-in."
+        }
+      },
+      "required": ["uid", "email", "displayName", "role", "grantedBy", "createdAt", "lastLoginAt"]
+    },
+    "AdminAllowlistEntry": {
+      "title": "AdminAllowlistEntry",
+      "description": "Email allowlist document (keyed by sanitized lowercase email) authorizing a Google account to activate AdminProfile on first sign-in.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "format": "email",
+          "description": "Lowercase authorized email address.",
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["owner", "admin"],
+          "description": "Role granted upon sign-in."
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional label such as teacher name or office title.",
+          "maxLength": 120
+        },
+        "addedByUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator who added this entry.",
+          "maxLength": 128
+        },
+        "addedByEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Email of the administrator who added this entry.",
+          "maxLength": 160
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this allowlist entry was created."
+        }
+      },
+      "required": ["email", "role", "addedByUid", "addedByEmail", "createdAt"]
+    },
+    "AdminAuditLog": {
+      "title": "AdminAuditLog",
+      "description": "Append-only audit log of verified administrator authentication and access-control events.",
+      "type": "object",
+      "properties": {
+        "actorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator performing the action.",
+          "maxLength": 128
+        },
+        "actorEmail": {
+          "type": "string",
+          "format": "email",
+          "description": "Email of the administrator performing the action.",
+          "maxLength": 160
+        },
+        "action": {
+          "type": "string",
+          "enum": [
+            "admin_login",
+            "allowlist_add",
+            "allowlist_remove",
+            "admin_revoke",
+            "item_upsert",
+            "reservation_update",
+            "delist_policy_update"
+          ],
+          "description": "Type of auditable admin event."
+        },
+        "targetEmail": {
+          "type": "string",
+          "description": "Optional target email or item ID affected by the action.",
+          "maxLength": 160
+        },
+        "summary": {
+          "type": "string",
+          "description": "Human-readable event summary.",
+          "maxLength": 240
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the event."
+        }
+      },
+      "required": ["actorUid", "actorEmail", "action", "summary", "createdAt"]
+    },
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Non-PII shared catalog configuration documents (delistPolicy and deletedItems).",
+      "type": "object",
+      "properties": {
+        "scheduledEnabled": { "type": "boolean" },
+        "scheduledDays": { "type": "number" },
+        "reservationDelistEnabled": { "type": "boolean" },
+        "reservationDelistTiming": { "type": "string", "enum": ["immediate", "after-pickup"] },
+        "ids": { "type": "array", "description": "Bounded list of permanently deleted item IDs." },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["updatedAt", "updatedByUid"]
+    },
+    "CatalogItemDoc": {
+      "title": "CatalogItemDoc",
+      "description": "Shared non-PII lost item record created or updated by administrators, including compressed photo and delist overrides.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 80 },
+        "mainCategoryCode": { "type": "number" },
+        "subCategoryCode": { "type": "number" },
+        "itemSeq": { "type": "number" },
+        "mainCategory": { "type": "string", "maxLength": 40 },
+        "subCategory": { "type": "string", "maxLength": 60 },
+        "imageUrl": { "type": "string", "maxLength": 250000 },
+        "notes": { "type": "string", "maxLength": 500 },
+        "manualDelisted": { "type": "boolean" },
+        "scheduledDelistAt": { "type": "string", "maxLength": 30 },
+        "delistedAt": { "type": "string", "maxLength": 40 },
+        "delistReason": { "type": "string", "maxLength": 120 },
+        "source": { "type": "string", "enum": ["admin", "override"] },
+        "listedAt": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string", "maxLength": 128 }
+      },
+      "required": [
+        "itemId",
+        "name",
+        "mainCategoryCode",
+        "subCategoryCode",
+        "itemSeq",
+        "mainCategory",
+        "subCategory",
+        "manualDelisted",
+        "source",
+        "listedAt",
+        "updatedAt",
+        "updatedByUid"
+      ]
+    },
+    "PublicReservationLock": {
+      "title": "PublicReservationLock",
+      "description": "Non-PII active reservation marker so public catalog views sync reservation-based delisting without exposing student PII.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 40 },
+        "pickupDate": { "type": "string", "maxLength": 10 },
+        "pickupSlot": { "type": "string", "enum": ["上午大下課", "下午大下課"] },
+        "pickupTimeLabel": { "type": "string", "maxLength": 60 },
+        "active": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["itemId", "pickupDate", "pickupSlot", "pickupTimeLabel", "active", "updatedAt"]
+    },
+    "SharedReservation": {
+      "title": "SharedReservation",
+      "description": "PII-isolated student pickup reservation record readable and manageable exclusively by verified administrators.",
+      "type": "object",
+      "properties": {
+        "itemId": { "type": "string", "maxLength": 40 },
+        "itemName": { "type": "string", "maxLength": 80 },
+        "mainCategory": { "type": "string", "maxLength": 40 },
+        "subCategory": { "type": "string", "maxLength": 60 },
+        "studentName": { "type": "string", "maxLength": 40 },
+        "studentId": { "type": "string", "maxLength": 10, "pattern": "^(LS|LJ)[0-9]{5}$" },
+        "studentEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 60,
+          "pattern": "^(ls|lj)[0-9]{5}@stu\\.kcislk\\.ntpc\\.edu\\.tw$"
+        },
+        "emailVerified": { "type": "boolean" },
+        "pickupDate": { "type": "string", "maxLength": 10 },
+        "pickupSlot": { "type": "string", "enum": ["上午大下課", "下午大下課"] },
+        "pickupTimeLabel": { "type": "string", "maxLength": 60 },
+        "teacherEmail": { "type": "string", "format": "email", "maxLength": 120 },
+        "syncStatus": { "type": "string", "enum": ["synced", "sheet-only", "pending"] },
+        "syncMessage": { "type": "string", "maxLength": 400 },
+        "calendarSynced": { "type": "boolean" },
+        "calendarEventId": { "type": "string", "maxLength": 160 },
+        "reminderScheduled": { "type": "boolean" },
+        "reminderStatusText": { "type": "string", "maxLength": 160 },
+        "status": { "type": "string", "enum": ["active", "withdrawn", "completed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "itemId",
+        "itemName",
+        "mainCategory",
+        "subCategory",
+        "studentName",
+        "studentId",
+        "studentEmail",
+        "emailVerified",
+        "pickupDate",
+        "pickupSlot",
+        "pickupTimeLabel",
+        "teacherEmail",
+        "syncStatus",
+        "calendarSynced",
+        "reminderScheduled",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Anonymized non-PII usage trace (page view, category search, AI query, or reservation count) for admin statistical reports.",
+      "type": "object",
+      "properties": {
+        "source": { "type": "string", "enum": ["view", "filter", "ai", "reservation"] },
+        "mainCategory": { "type": "string", "maxLength": 40 },
+        "subCategory": { "type": "string", "maxLength": 60 },
+        "keyword": { "type": "string", "maxLength": 80 },
+        "resultCount": { "type": "number" },
+        "dayKey": { "type": "string", "maxLength": 10 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["source", "mainCategory", "subCategory", "keyword", "resultCount", "dayKey", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/admins/{adminUid}": {
+      "schema": { "$ref": "#/entities/AdminProfile" },
+      "description": "Verified administrator accounts keyed by Firebase Auth UID."
+    },
+    "/adminAllowlist/{entryId}": {
+      "schema": { "$ref": "#/entities/AdminAllowlistEntry" },
+      "description": "Authorized Google emails allowed to claim admin access on sign-in."
+    },
+    "/adminAuditLogs/{logId}": {
+      "schema": { "$ref": "#/entities/AdminAuditLog" },
+      "description": "Append-only security audit trail of admin logins and operational actions."
+    },
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSetting" },
+      "description": "Shared global delist policy and deleted-item ID registry."
+    },
+    "/catalogItems/{itemDocId}": {
+      "schema": { "$ref": "#/entities/CatalogItemDoc" },
+      "description": "Admin-managed lost items, compressed photos, and per-item delist overrides."
+    },
+    "/publicReservationLocks/{lockId}": {
+      "schema": { "$ref": "#/entities/PublicReservationLock" },
+      "description": "Non-PII active booking markers synchronized across public catalog sessions."
+    },
+    "/reservations/{reservationId}": {
+      "schema": { "$ref": "#/entities/SharedReservation" },
+      "description": "PII-isolated student pickup reservations visible only to verified administrators."
+    },
+    "/analyticsEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Anonymized pure-number usage traces powering admin statistical reports."
+    }
+  }
+}

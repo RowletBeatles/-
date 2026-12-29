@@ -1,0 +1,6 @@
+{
+  "name": "失物招領處 version 1.0",
+  "description": "Brady的失物招領處 — 整合分類搜尋、AI 處長 Brady 與秘書小水滴協助檢索、Google Sheets 連動與認領簽到紀錄的校園失物招領網站。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
