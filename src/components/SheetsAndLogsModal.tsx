@@ -19,7 +19,6 @@ import {
 import { CATEGORY_DEFINITIONS } from '../data/categories';
 import {
   APPS_SCRIPT_TEMPLATE,
-  BUILTIN_IMAGE_BY_CODE,
   DEFAULT_GOOGLE_SHEET_URL,
   DEFAULT_TEACHER_EMAIL,
 } from '../data/seedItems';
@@ -108,6 +107,10 @@ interface SheetsAndLogsModalProps {
   onSetScheduledDelistDate: (itemId: string, dateStr: string) => void;
   onBatchManualDelist: (itemIds: string[], delist: boolean) => void;
   onUpsertItem: (item: LostItem, syncToSheet: boolean) => Promise<void>;
+  onRenameItem?: (
+    item: LostItem,
+    newName: string
+  ) => Promise<{ sheetUpdated: boolean; message: string }>;
   onDeleteCatalogItem?: (itemId: string) => Promise<void>;
   cloudSynced?: boolean;
   sheetsConfig: SheetsConfig;
@@ -119,7 +122,7 @@ interface SheetsAndLogsModalProps {
     source: SheetsConfig['sourceMode'],
     excelMeta?: ExcelLinkMeta
   ) => void;
-  onResetToSeed: () => void;
+  onResetConnectionSettings: () => void;
   adminToken?: string;
   adminCredentialMode?: AdminCredentialMode | 'firebase';
   currentAdmin?: VerifiedAdminIdentity | null;
@@ -165,6 +168,7 @@ export function SheetsAndLogsModal({
   onSetScheduledDelistDate,
   onBatchManualDelist,
   onUpsertItem,
+  onRenameItem,
   onDeleteCatalogItem,
   cloudSynced = false,
   sheetsConfig,
@@ -172,7 +176,7 @@ export function SheetsAndLogsModal({
   onClearAutoWriteBackError,
   onUpdateSheetsConfig,
   onApplyImportedItems,
-  onResetToSeed,
+  onResetConnectionSettings,
   adminToken,
   adminCredentialMode,
   currentAdmin,
@@ -205,6 +209,20 @@ export function SheetsAndLogsModal({
   const [copiedTsv, setCopiedTsv] = useState(false);
   const [includeFormula, setIncludeFormula] = useState(true);
   const [changePasscodeOpen, setChangePasscodeOpen] = useState(false);
+
+  useEffect(() => {
+    setCsvUrl(sheetsConfig.csvUrl);
+    setAppsScriptUrl(sheetsConfig.appsScriptUrl);
+    setTeacherEmail(sheetsConfig.teacherEmail || DEFAULT_TEACHER_EMAIL);
+    setAutoSyncOnLoad(sheetsConfig.autoSyncOnLoad ?? true);
+    setAutoWriteBackBD(sheetsConfig.autoWriteBackBD ?? true);
+  }, [
+    sheetsConfig.csvUrl,
+    sheetsConfig.appsScriptUrl,
+    sheetsConfig.teacherEmail,
+    sheetsConfig.autoSyncOnLoad,
+    sheetsConfig.autoWriteBackBD,
+  ]);
 
   useEffect(() => {
     if (!open || pageMode) return;
@@ -431,7 +449,7 @@ export function SheetsAndLogsModal({
       if (data.mode === 'xlsx' && Array.isArray(data.rows)) {
         const parsed = parseTabularRows(
           data.rows,
-          BUILTIN_IMAGE_BY_CODE,
+          {},
           0,
           data.rowImages,
           true
@@ -511,7 +529,7 @@ export function SheetsAndLogsModal({
         }
       }
 
-      const parsed = parseGoogleSheetCsv(data.text, BUILTIN_IMAGE_BY_CODE, true);
+      const parsed = parseGoogleSheetCsv(data.text, {}, true);
       setWarnings(parsed.warnings);
       if (parsed.mode === 'items') {
         const nextMeta: ExcelLinkMeta = {
@@ -659,10 +677,16 @@ export function SheetsAndLogsModal({
         ? `工作表「${data.sheetName}」（${data.rows ?? 0} 列）`
         : '已連線試算表';
 
-      if (ver !== '2.3' && ver !== '2.4' && ver !== '2.5' && ver !== '2.6') {
+      if (
+        ver !== '2.3' &&
+        ver !== '2.4' &&
+        ver !== '2.5' &&
+        ver !== '2.6' &&
+        ver !== '2.7'
+      ) {
         setStatusKind('error');
         setStatusMessage(
-          `${sheetInfo}連線成功，但偵測到目前部署仍為舊版（${ver || 'v2.1 以下'}），尚未啟用預約即時雙向通知（老師＋學生校園信箱）、Google 日曆與完成預約永久刪除功能！請複製下方 v2.6 範本 → 執行 authorizeAllPermissions → 選「新版本」重新部署。`
+          `${sheetInfo}連線成功，但偵測到目前部署仍為舊版（${ver || 'v2.1 以下'}），尚未啟用失物命名自動回寫、預約即時雙向通知（老師＋學生校園信箱）、Google 日曆與完成預約永久刪除功能！請複製下方 v2.7 範本 → 執行 authorizeAllPermissions → 選「新版本」重新部署。`
         );
         return;
       }
@@ -686,11 +710,11 @@ export function SheetsAndLogsModal({
           ? `｜今日剩餘寄信額度：${data.mailQuota}`
           : '';
       const upgradeHint =
-        ver !== '2.6'
-          ? '（提示：可升級至下方 v2.6 以啟用「預約當下立即通知老師＋學生校園信箱」）'
+        ver !== '2.7'
+          ? '（提示：可升級至下方 v2.7 以啟用「失物命名自動回寫 Google Sheets 物品名稱欄」）'
           : '';
 
-      setStatusKind(data.triggerActive === false || ver !== '2.6' ? 'info' : 'success');
+      setStatusKind(data.triggerActive === false || ver !== '2.7' ? 'info' : 'success');
       setStatusMessage(
         `Apps Script v${ver} 連線成功！${sheetInfo}${calNote}${triggerNote}${quotaNote}。${upgradeHint}`
       );
@@ -1086,11 +1110,11 @@ export function SheetsAndLogsModal({
                   </button>
                   <button
                     type="button"
-                    onClick={onResetToSeed}
+                    onClick={onResetConnectionSettings}
                     className="flex items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-medium text-[#800D40] transition-colors hover:bg-[#F9ECF2]"
                   >
                     <RotateCcw className="h-3.5 w-3.5" />
-                    <span>{tx('重設 4 筆範本', 'Reset Sample Data')}</span>
+                    <span>{tx('重設預設連線', 'Reset Connection Defaults')}</span>
                   </button>
                 </div>
 
@@ -1137,14 +1161,14 @@ export function SheetsAndLogsModal({
                           onClick={handleCopyScript}
                           className="rounded-md bg-[#69056E] px-2.5 py-1 text-[11px] font-semibold text-white transition-colors hover:bg-[#4E0352]"
                         >
-                          {copiedScript ? '已複製 v2.6 範本' : '一鍵複製 v2.6 範本'}
+                          {copiedScript ? '已複製 v2.7 範本' : '一鍵複製 v2.7 範本'}
                         </button>
                       </div>
                       <ol className="mt-1.5 list-decimal space-y-1 pl-4">
                         <li>
                           在 Google Sheets 點「擴充功能 → Apps Script」，按{' '}
                           <span className="font-mono font-semibold">Ctrl+A</span>{' '}
-                          清空原本的程式碼後貼上最新 <span className="font-mono font-semibold">v2.6</span> 範本，按{' '}
+                          清空原本的程式碼後貼上最新 <span className="font-mono font-semibold">v2.7</span> 範本，按{' '}
                           <span className="font-mono font-semibold">Ctrl+S</span> 儲存。
                         </li>
                         <li>
@@ -1174,8 +1198,8 @@ export function SheetsAndLogsModal({
               <div>
                 <h3 className="mb-2 text-xs font-bold text-[#151C50]">
                   {tx(
-                    `目前網站與 Sheets 同步預覽（${items.length} 筆 · 回寫範圍：B～D 欄）`,
-                    `Live Sheet Sync Preview (${items.length} items · Write-back: Columns B–D)`
+                    `目前網站與 Sheets 同步預覽（${items.length} 筆 · 回寫範圍：B～D 欄與 F 欄物品名稱）`,
+                    `Live Sheet Sync Preview (${items.length} items · Write-back: Cols B–D & Col F Name)`
                   )}
                 </h3>
                 <div className="overflow-x-auto rounded-xl border border-[#E2DFEB]">
@@ -1192,6 +1216,7 @@ export function SheetsAndLogsModal({
                         <th className="whitespace-nowrap px-3 py-2 font-medium text-[#00868B]">{tx('C 細項分類', 'C Subcategory')}</th>
                         <th className="whitespace-nowrap px-3 py-2 font-medium text-[#00868B]">{tx('D 個體', 'D Seq')}</th>
                         <th className="whitespace-nowrap px-3 py-2 font-medium">{tx('E 圖片（保留原圖）', 'E Image (Preserved)')}</th>
+                        <th className="whitespace-nowrap px-3 py-2 font-medium text-[#69056E]">{tx('F 物品名稱', 'F Item Name')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#ECE9F2]">
@@ -1228,6 +1253,9 @@ export function SheetsAndLogsModal({
                               resolveImageUrlForExport(it.imageUrl, origin) || '—'
                             )}
                           </td>
+                          <td className="max-w-[180px] truncate px-3 py-2 font-medium text-[#151C50]">
+                            {it.name}
+                          </td>
                         </tr>
                       ))}
                     </tbody>
@@ -1240,8 +1268,8 @@ export function SheetsAndLogsModal({
                 <div className="mb-2 flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[#151C50]">
                     {tx(
-                      'Google Apps Script v2.6 完整程式碼（含預約即時通知老師與學生校園信箱、完成預約刪除試算表列、撤回預約同步、Google 日曆、08:00 提醒與可預約時間排除）',
-                      'Google Apps Script v2.6 Full Template (Instant Teacher & Student Campus Email Notice, Sheet Row Delete on Complete, Withdraw Sync, Calendar, 08:00 Reminders & Blocked Dates)'
+                      'Google Apps Script v2.7 完整程式碼（含失物命名自動回寫「物品名稱」欄、預約即時通知老師與學生校園信箱、完成預約刪除試算表列、撤回預約同步、Google 日曆、08:00 提醒與可預約時間排除）',
+                      'Google Apps Script v2.7 Full Template (Auto Item Naming Write-back, Instant Teacher & Student Campus Email Notice, Sheet Row Delete on Complete, Withdraw Sync, Calendar, 08:00 Reminders & Blocked Dates)'
                     )}
                   </span>
                   <button
@@ -1274,6 +1302,7 @@ export function SheetsAndLogsModal({
               items={items}
               appsScriptConnected={Boolean(formatAppsScriptEndpoint(appsScriptUrl))}
               onUpsertItem={onUpsertItem}
+              onRenameItem={onRenameItem}
               onDeleteItem={onDeleteCatalogItem}
             />
           )}
@@ -1764,10 +1793,10 @@ export function SheetsAndLogsModal({
                 <p className="mt-0.5 text-[11px] text-[#C7C9DD]">
                   {tx('聯絡信箱：', 'Contact Email: ')}
                   <a
-                    href="mailto:ls15086@stu.kcislk.ntpc.edu.tw"
+                    href="mailto:chuxunqiu@gmail.com"
                     className="font-mono text-[#5EEAD4] underline-offset-2 transition-colors hover:text-[#EAD17C] hover:underline"
                   >
-                    ls15086@stu.kcislk.ntpc.edu.tw
+                    chuxunqiu@gmail.com
                   </a>
                 </p>
               </div>

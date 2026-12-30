@@ -39,7 +39,6 @@ export interface LostItem {
   /** ISO date when the item was first listed in the system (used for 定期下架) */
   listedAt?: string;
   updatedAt?: string;
-  isTestData?: boolean;
   /** Optional item-level delisting metadata */
   delist?: ItemDelistState;
 }
@@ -145,7 +144,7 @@ export interface SheetsConfig {
   teacherEmail?: string;
   lastSyncedAt: string | null;
   lastWriteBackAt?: string | null;
-  sourceMode: 'test-data' | 'google-sheet' | 'uploaded-excel' | 'uploaded-csv';
+  sourceMode: 'google-sheet' | 'uploaded-excel' | 'uploaded-csv';
   autoSyncOnLoad?: boolean;
   autoWriteBackBD?: boolean;
   excelMeta?: ExcelLinkMeta;

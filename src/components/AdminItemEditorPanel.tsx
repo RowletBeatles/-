@@ -6,12 +6,15 @@ import {
   Image as ImageIcon,
   Plus,
   RotateCcw,
+  Tag,
   Trash2,
   Upload,
+  X,
 } from 'lucide-react';
 import { CATEGORY_DEFINITIONS, decodeItemCode } from '../data/categories';
 import type { LostItem } from '../types';
 import { suggestNextItemCode } from '../utils/analyticsLogic';
+import { sanitizeLostItemName } from '../utils/lostFoundLogic';
 import { translateMainCategory, translateSubCategory } from '../utils/i18n';
 import { useI18n } from './I18nContext';
 
@@ -19,6 +22,10 @@ interface AdminItemEditorPanelProps {
   items: LostItem[];
   appsScriptConnected: boolean;
   onUpsertItem: (item: LostItem, syncToSheet: boolean) => Promise<void>;
+  onRenameItem?: (
+    item: LostItem,
+    newName: string
+  ) => Promise<{ sheetUpdated: boolean; message: string }>;
   onDeleteItem?: (itemId: string) => Promise<void>;
 }
 
@@ -78,6 +85,7 @@ export function AdminItemEditorPanel({
   items,
   appsScriptConnected,
   onUpsertItem,
+  onRenameItem,
   onDeleteItem,
 }: AdminItemEditorPanelProps) {
   const { lang, tx } = useI18n();
@@ -95,6 +103,13 @@ export function AdminItemEditorPanel({
     null
   );
   const [searchTerm, setSearchTerm] = useState('');
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
+  const [renamingBusy, setRenamingBusy] = useState(false);
+  const [renameFeedback, setRenameFeedback] = useState<{
+    kind: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
 
   const selectedMainDef = useMemo(
     () => CATEGORY_DEFINITIONS.find((c) => c.code === mainCode) ?? CATEGORY_DEFINITIONS[0],
@@ -175,7 +190,10 @@ export function AdminItemEditorPanel({
     const nextItem: LostItem = {
       ...(existing ?? {}),
       id: decoded.normalizedId,
-      name: itemName.trim() || existing?.name || `失物 ${decoded.normalizedId.replace(/^#/, '')}`,
+      name:
+        sanitizeLostItemName(itemName) ||
+        existing?.name ||
+        `失物 ${decoded.normalizedId.replace(/^#/, '')}`,
       mainCategoryCode: decoded.mainCategoryCode,
       subCategoryCode: decoded.subCategoryCode,
       itemSeq: decoded.itemSeq,
@@ -185,7 +203,6 @@ export function AdminItemEditorPanel({
       imageUrl: imageUrl.trim() || undefined,
       listedAt: existing?.listedAt || nowIso,
       updatedAt: nowIso,
-      isTestData: false,
     };
 
     setSaving(true);
@@ -216,6 +233,60 @@ export function AdminItemEditorPanel({
       });
     } finally {
       setSaving(false);
+    }
+  };
+
+  const startInlineRename = (item: LostItem) => {
+    setRenamingId(item.id);
+    setRenameDraft(item.name || '');
+    setRenameFeedback(null);
+  };
+
+  const cancelInlineRename = () => {
+    setRenamingId(null);
+    setRenameDraft('');
+  };
+
+  const submitInlineRename = async (item: LostItem) => {
+    const clean = sanitizeLostItemName(renameDraft);
+    if (!clean) {
+      setRenameFeedback({
+        kind: 'error',
+        text: tx('請輸入有效的失物名稱（1～80 字）。', 'Please enter a valid item name (1–80 chars).'),
+      });
+      return;
+    }
+    setRenamingBusy(true);
+    setRenameFeedback(null);
+    try {
+      if (onRenameItem) {
+        const res = await onRenameItem(item, clean);
+        setRenameFeedback({
+          kind: res.sheetUpdated ? 'success' : 'info',
+          text: res.message,
+        });
+      } else {
+        await onUpsertItem({ ...item, name: clean, updatedAt: new Date().toISOString() }, appsScriptConnected);
+        setRenameFeedback({
+          kind: 'success',
+          text: tx(`已將 ${item.id} 命名為「${clean}」。`, `Renamed ${item.id} to "${clean}".`),
+        });
+      }
+      if (editingId === item.id) {
+        setItemName(clean);
+      }
+      setRenamingId(null);
+      setRenameDraft('');
+    } catch (err) {
+      setRenameFeedback({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : tx('命名回寫失敗，請稍後再試。', 'Failed to rename item.'),
+      });
+    } finally {
+      setRenamingBusy(false);
     }
   };
 
@@ -350,7 +421,10 @@ export function AdminItemEditorPanel({
               htmlFor="admin-item-name"
               className="mb-1 block text-xs font-semibold text-[#151C50]"
             >
-              {tx('物品簡稱（選填）', 'Item Label (Optional)')}
+              {tx(
+                '失物名稱（選填，將自動回寫至 Google Sheets「物品名稱」欄）',
+                'Item Name (Optional · Auto-writes to Google Sheets "物品名稱" column)'
+              )}
             </label>
             <input
               id="admin-item-name"
@@ -465,7 +539,10 @@ export function AdminItemEditorPanel({
             />
             <span>
               {appsScriptConnected
-                ? tx('同時將編號與分類（A～D 欄）回寫至 Google Sheets', 'Also write code & categories (Columns A–D) to Google Sheets')
+                ? tx(
+                    '同時將編號、分類（A～D 欄）與失物名稱（F 欄）自動回寫至 Google Sheets',
+                    'Also write code, categories (Cols A–D) & item name (Col F) to Google Sheets'
+                  )
                 : tx('尚未設定 Apps Script（僅儲存至網站與 Firestore 雲端）', 'Apps Script not connected (saves to Website & Firestore Cloud)')}
             </span>
           </label>
@@ -500,12 +577,23 @@ export function AdminItemEditorPanel({
         )}
       </form>
 
-      {/* Existing Items Quick-Edit List */}
+      {/* Existing Items Quick-Edit & Naming List */}
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-bold text-[#151C50]">
-            {tx(`現有失物目錄快速編輯（${filteredList.length} 件）`, `Quick-Edit Existing Catalog (${filteredList.length})`)}
-          </h4>
+          <div>
+            <h4 className="text-sm font-bold text-[#151C50]">
+              {tx(
+                `現有失物目錄快速命名與編輯（${filteredList.length} 件）`,
+                `Quick-Rename & Edit Catalog (${filteredList.length})`
+              )}
+            </h4>
+            <p className="mt-0.5 text-[11px] text-[#575C74]">
+              {tx(
+                '點擊任一失物的「命名」即可直接幫失物取名，並自動同步至雲端與回寫 Google Sheets「物品名稱」欄（保留原圖）。',
+                'Click "Rename" on any item to name it with automatic cloud save and Google Sheets write-back.'
+              )}
+            </p>
+          </div>
           <input
             type="search"
             value={searchTerm}
@@ -515,70 +603,151 @@ export function AdminItemEditorPanel({
           />
         </div>
 
+        {renameFeedback && (
+          <div
+            role="status"
+            className={`rounded-xl border px-3.5 py-2.5 text-xs font-medium ${
+              renameFeedback.kind === 'success'
+                ? 'border-[#B9DCC8] bg-[#EFF8F3] text-[#1F5C3A]'
+                : renameFeedback.kind === 'error'
+                  ? 'border-[#DFB7C8] bg-[#F9ECF2] text-[#800D40]'
+                  : 'border-[#E2DFEB] bg-[#F8F7FA] text-[#575C74]'
+            }`}
+          >
+            {renameFeedback.text}
+          </div>
+        )}
+
         {filteredList.length === 0 ? (
           <p className="rounded-xl border border-dashed border-[#D6D1E4] py-8 text-center text-xs text-[#6F748C]">
             {tx('沒有符合條件的遺失物。', 'No matching items found.')}
           </p>
         ) : (
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            {filteredList.slice(0, 40).map((it) => (
-              <div
-                key={it.id}
-                className={`flex items-center justify-between gap-3 rounded-xl border p-2.5 transition-colors ${
-                  editingId === it.id
-                    ? 'border-[#69056E] bg-[#F6EDF7]'
-                    : 'border-[#E2DFEB] bg-white hover:border-[#C7C2DA]'
-                }`}
-              >
-                <div className="flex min-w-0 items-center gap-2.5">
-                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#ECE9F2] bg-[#F8F7FA]">
-                    {it.imageUrl ? (
-                      <img
-                        src={it.imageUrl}
-                        alt={it.id}
-                        className="h-full w-full object-contain"
-                      />
-                    ) : (
-                      <ImageIcon className="h-4 w-4 text-[#A4A8BC]" />
-                    )}
-                  </div>
-                  <div className="min-w-0">
-                    <p className="truncate font-mono text-xs font-bold text-[#00868B]">
-                      {it.id}{' '}
-                      <span className="font-sans font-semibold text-[#151C50]">{it.name}</span>
-                    </p>
-                    <p className="truncate text-[11px] text-[#575C74]">
-                      {translateMainCategory(it.mainCategory, lang)} ·{' '}
-                      {translateSubCategory(it.subCategory, lang)}
-                    </p>
-                    {it.notes && (
-                      <p className="truncate text-[11px] text-[#6F748C]">{it.notes}</p>
-                    )}
-                  </div>
-                </div>
+            {filteredList.slice(0, 60).map((it) => {
+              const isRenamingThis = renamingId === it.id;
+              return (
+                <div
+                  key={it.id}
+                  className={`flex flex-col gap-2 rounded-xl border p-2.5 transition-colors ${
+                    editingId === it.id || isRenamingThis
+                      ? 'border-[#69056E] bg-[#F6EDF7]'
+                      : 'border-[#E2DFEB] bg-white hover:border-[#C7C2DA]'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[#ECE9F2] bg-[#F8F7FA]">
+                        {it.imageUrl ? (
+                          <img
+                            src={it.imageUrl}
+                            alt={it.id}
+                            className="h-full w-full object-contain"
+                          />
+                        ) : (
+                          <ImageIcon className="h-4 w-4 text-[#A4A8BC]" />
+                        )}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate font-mono text-xs font-bold text-[#00868B]">
+                          {it.id}{' '}
+                          <span className="font-sans font-semibold text-[#151C50]">
+                            {it.name}
+                          </span>
+                        </p>
+                        <p className="truncate text-[11px] text-[#575C74]">
+                          {translateMainCategory(it.mainCategory, lang)} ·{' '}
+                          {translateSubCategory(it.subCategory, lang)}
+                        </p>
+                        {it.notes && (
+                          <p className="truncate text-[11px] text-[#6F748C]">{it.notes}</p>
+                        )}
+                      </div>
+                    </div>
 
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleLoadItemForEdit(it)}
-                    className="inline-flex items-center gap-1 rounded-lg border border-[#D6D1E4] bg-white px-2.5 py-1 text-xs font-semibold text-[#151C50] transition-colors hover:border-[#69056E] hover:text-[#69056E]"
-                  >
-                    <Edit3 className="h-3 w-3" />
-                    <span>{tx('編輯', 'Edit')}</span>
-                  </button>
-                  {onDeleteItem && (
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteItem(it.id)}
-                      aria-label={tx(`刪除 ${it.id}`, `Delete ${it.id}`)}
-                      className="rounded-lg p-1.5 text-[#800D40] transition-colors hover:bg-[#F9ECF2]"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          isRenamingThis ? cancelInlineRename() : startInlineRename(it)
+                        }
+                        className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold transition-colors ${
+                          isRenamingThis
+                            ? 'border-[#00868B] bg-[#00868B] text-white'
+                            : 'border-[#B8DCDD] bg-[#E6F4F4] text-[#00666A] hover:border-[#00868B] hover:bg-[#D5ECEC]'
+                        }`}
+                      >
+                        <Tag className="h-3 w-3" />
+                        <span>{tx('命名', 'Rename')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleLoadItemForEdit(it)}
+                        className="inline-flex items-center gap-1 rounded-lg border border-[#D6D1E4] bg-white px-2 py-1 text-xs font-semibold text-[#151C50] transition-colors hover:border-[#69056E] hover:text-[#69056E]"
+                      >
+                        <Edit3 className="h-3 w-3" />
+                        <span>{tx('編輯', 'Edit')}</span>
+                      </button>
+                      {onDeleteItem && (
+                        <button
+                          type="button"
+                          onClick={() => void onDeleteItem(it.id)}
+                          aria-label={tx(`刪除 ${it.id}`, `Delete ${it.id}`)}
+                          className="rounded-lg p-1.5 text-[#800D40] transition-colors hover:bg-[#F9ECF2]"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  {isRenamingThis && (
+                    <div className="flex items-center gap-1.5 border-t border-[#E2D2E8] pt-2">
+                      <input
+                        type="text"
+                        maxLength={80}
+                        autoFocus
+                        value={renameDraft}
+                        disabled={renamingBusy}
+                        onChange={(e) => setRenameDraft(e.target.value)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault();
+                            void submitInlineRename(it);
+                          } else if (e.key === 'Escape') {
+                            e.preventDefault();
+                            cancelInlineRename();
+                          }
+                        }}
+                        placeholder={tx(
+                          '輸入失物名稱（自動回寫至 Google Sheets）',
+                          'Enter item name (auto-writes to Google Sheets)'
+                        )}
+                        className="h-8 flex-1 rounded-lg border border-[#C9B7D4] bg-white px-2.5 text-xs text-[#202331] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
+                      />
+                      <button
+                        type="button"
+                        disabled={renamingBusy}
+                        onClick={() => void submitInlineRename(it)}
+                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#69056E] px-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#4E0352] disabled:opacity-50"
+                      >
+                        <Check className="h-3.5 w-3.5" />
+                        <span>{renamingBusy ? tx('回寫中…', 'Saving…') : tx('儲存', 'Save')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={renamingBusy}
+                        onClick={cancelInlineRename}
+                        aria-label={tx('取消命名', 'Cancel rename')}
+                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6D1E4] bg-white text-[#575C74] transition-colors hover:bg-[#F8F7FA]"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

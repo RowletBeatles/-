@@ -52,11 +52,9 @@ import {
 } from './utils/motionLogic';
 import { MAIN_CATEGORIES, getSubCategories } from './data/categories';
 import {
-  BUILTIN_IMAGE_BY_CODE,
   DEFAULT_APPS_SCRIPT_URL,
   DEFAULT_GOOGLE_SHEET_URL,
   DEFAULT_TEACHER_EMAIL,
-  SEED_LOST_ITEMS,
 } from './data/seedItems';
 import type {
   BradyHistoryEntry,
@@ -81,6 +79,7 @@ import {
   normalizeItemIdKey,
   parseGoogleSheetCsv,
   parseTabularRows,
+  sanitizeLostItemName,
 } from './utils/lostFoundLogic';
 import {
   deleteCloudCatalogItem,
@@ -144,7 +143,7 @@ function AppContent() {
   const heroSectionRef = useRef<HTMLElement | null>(null);
 
   const [items, setItems] = useState<LostItem[]>(() =>
-    readStorage<LostItem[]>(STORAGE_KEYS.items, SEED_LOST_ITEMS)
+    readStorage<LostItem[]>(STORAGE_KEYS.items, [])
   );
   const [searchLogs, setSearchLogs] = useState<SearchLogEntry[]>(() =>
     readStorage<SearchLogEntry[]>(STORAGE_KEYS.searchLogs, [])
@@ -177,7 +176,7 @@ function AppContent() {
       teacherEmail: DEFAULT_TEACHER_EMAIL,
       lastSyncedAt: null,
       lastWriteBackAt: null,
-      sourceMode: 'test-data',
+      sourceMode: 'google-sheet',
       autoSyncOnLoad: true,
       autoWriteBackBD: true,
     });
@@ -461,9 +460,9 @@ function AppContent() {
           if (cancelled || !data?.ok) return;
           const parsed =
             data.mode === 'xlsx' && Array.isArray(data.rows)
-              ? parseTabularRows(data.rows, BUILTIN_IMAGE_BY_CODE, 0, data.rowImages, true)
+              ? parseTabularRows(data.rows, {}, 0, data.rowImages, true)
               : data.text
-                ? parseGoogleSheetCsv(data.text, BUILTIN_IMAGE_BY_CODE, true)
+                ? parseGoogleSheetCsv(data.text, {}, true)
                 : null;
           if (!parsed || parsed.mode !== 'items') return;
 
@@ -813,7 +812,7 @@ function AppContent() {
           `將於 ${entry.pickupDate} 早上 08:00 通知老師`;
         const calFailReason = data.calendarError
           ? `日曆失敗：${data.calendarError}`
-          : '日曆待升級 v2.6 並執行 authorizeAllPermissions 授權';
+          : '日曆待升級 v2.7 並執行 authorizeAllPermissions 授權';
         const nextSyncStatus = fullySynced ? 'synced' : 'sheet-only';
         const nextSyncMessage = fullySynced
           ? `已補傳至「${data.sheetName || '預約紀錄'}」與 Google 日曆；${reminderNote}`
@@ -1015,7 +1014,7 @@ function AppContent() {
         const warnMsg =
           data.warning ||
           data.error ||
-          '網站介面已永久刪除，但 Google Sheets 同步刪除尚未完成（請確認 Apps Script 已升級至 v2.6）。';
+          '網站介面已永久刪除，但 Google Sheets 同步刪除尚未完成（請確認 Apps Script 已升級至 v2.7）。';
         setReservations((prev) =>
           prev.map((r) => (r.id === entry.id ? { ...r, syncMessage: warnMsg } : r))
         );
@@ -1079,6 +1078,104 @@ function AppContent() {
       }
     }
     showToast(tx(`已儲存失物 ${nextItem.id} 並同步至雲端`, `Saved ${nextItem.id} to catalog & cloud`));
+  };
+
+  const handleRenameCatalogItem = async (
+    targetItem: LostItem,
+    rawNewName: string
+  ): Promise<{ sheetUpdated: boolean; message: string }> => {
+    const cleanName = sanitizeLostItemName(rawNewName);
+    if (!cleanName) {
+      throw new Error(tx('請輸入有效的失物名稱（1～80 字）。', 'Please enter a valid item name.'));
+    }
+
+    const normalizedId = normalizeItemIdKey(targetItem.id);
+    const updatedItem: LostItem = {
+      ...targetItem,
+      name: cleanName,
+      updatedAt: new Date().toISOString(),
+    };
+
+    setItems((prev) =>
+      prev.map((it) => (normalizeItemIdKey(it.id) === normalizedId ? updatedItem : it))
+    );
+    if (selectedItem && normalizeItemIdKey(selectedItem.id) === normalizedId) {
+      setSelectedItem(updatedItem);
+    }
+
+    await upsertCloudCatalogItem(updatedItem, 'override');
+
+    const endpoint = formatAppsScriptEndpoint(
+      sheetsConfig.appsScriptUrl || DEFAULT_APPS_SCRIPT_URL
+    );
+    if (!endpoint || !adminSession?.token) {
+      const localMsg = tx(
+        `已將 ${targetItem.id} 命名為「${cleanName}」並同步至雲端資料庫（尚未綁定 Apps Script）。`,
+        `Renamed ${targetItem.id} to "${cleanName}" in catalog & cloud.`
+      );
+      showToast(localMsg);
+      return { sheetUpdated: false, message: localMsg };
+    }
+
+    try {
+      const res = await fetch('/api/items/rename', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminSession.token}`,
+        },
+        body: JSON.stringify({
+          appsScriptUrl: endpoint,
+          itemId: updatedItem.id,
+          name: cleanName,
+          mainCategory: updatedItem.mainCategory,
+          subCategory: updatedItem.subCategory,
+          itemSeq: updatedItem.itemSeq,
+        }),
+      });
+      if (res.status === 401) {
+        handleAdminUnauthorized();
+        throw new Error(
+          tx('管理員驗證已逾時，請重新登入後再試。', 'Admin session expired. Please sign in again.')
+        );
+      }
+      const data = (await res.json()) as {
+        ok?: boolean;
+        sheetUpdated?: boolean;
+        warning?: string;
+        message?: string;
+        error?: string;
+      };
+      if (res.ok && data.ok && data.sheetUpdated) {
+        const msg =
+          data.message ||
+          tx(
+            `已將 ${updatedItem.id} 命名為「${cleanName}」並自動回寫至 Google Sheets！`,
+            `Renamed ${updatedItem.id} to "${cleanName}" and wrote back to Google Sheets!`
+          );
+        showToast(msg);
+        return { sheetUpdated: true, message: msg };
+      }
+      const warnMsg =
+        data.warning ||
+        data.error ||
+        tx(
+          `已將 ${updatedItem.id} 命名為「${cleanName}」（雲端已儲存；若要自動回寫 Google Sheets 請至「Sheets 連動」升級至 v2.7）。`,
+          `Renamed ${updatedItem.id} to "${cleanName}" in cloud (upgrade Apps Script to v2.7 for Sheets write-back).`
+        );
+      showToast(warnMsg);
+      return { sheetUpdated: false, message: warnMsg };
+    } catch (err) {
+      if (err instanceof Error && err.message.includes('逾時')) {
+        throw err;
+      }
+      const fallbackMsg = tx(
+        `已將 ${updatedItem.id} 命名為「${cleanName}」並儲存至雲端，但回寫 Google Sheets 逾時。`,
+        `Renamed ${updatedItem.id} to "${cleanName}" in cloud, but Google Sheets write-back timed out.`
+      );
+      showToast(fallbackMsg);
+      return { sheetUpdated: false, message: fallbackMsg };
+    }
   };
 
   const handleDeleteCatalogItem = async (itemId: string) => {
@@ -1432,6 +1529,7 @@ function AppContent() {
           onSetScheduledDelistDate={handleSetScheduledDelistDate}
           onBatchManualDelist={handleBatchManualDelist}
           onUpsertItem={handleUpsertAdminItem}
+          onRenameItem={handleRenameCatalogItem}
           onDeleteCatalogItem={handleDeleteCatalogItem}
           cloudSynced={cloudSynced}
           sheetsConfig={sheetsConfig}
@@ -1457,8 +1555,7 @@ function AppContent() {
               )
             );
           }}
-          onResetToSeed={() => {
-            setItems(SEED_LOST_ITEMS);
+          onResetConnectionSettings={() => {
             setDeletedItemIds([]);
             setSheetsConfig({
               csvUrl: DEFAULT_GOOGLE_SHEET_URL,
@@ -1466,7 +1563,7 @@ function AppContent() {
               teacherEmail: DEFAULT_TEACHER_EMAIL,
               lastSyncedAt: null,
               lastWriteBackAt: null,
-              sourceMode: 'test-data',
+              sourceMode: 'google-sheet',
               autoSyncOnLoad: true,
               autoWriteBackBD: true,
               excelMeta: undefined,
@@ -1475,8 +1572,8 @@ function AppContent() {
             handleResetFilters();
             showToast(
               tx(
-                '已重設為範本資料（仍維持綁定你的 Google Sheets 與 Apps Script）',
-                'Reset to sample items (Google Sheets & Apps Script links kept)'
+                '已重設為預設 Google Sheets、Apps Script 與通知信箱設定，請點「立即同步讀取」載入最新失物。',
+                'Reset to default Google Sheets, Apps Script, and email settings. Click "Sync Now" to reload.'
               )
             );
           }}
@@ -2025,10 +2122,10 @@ function AppContent() {
                   <p className="mt-1 text-[11px] text-[#C7C9DD]">
                     {tx('聯絡信箱：', 'Contact Email: ')}
                     <a
-                      href="mailto:ls15086@stu.kcislk.ntpc.edu.tw"
+                      href="mailto:chuxunqiu@gmail.com"
                       className="font-mono text-[#5EEAD4] underline-offset-2 transition-colors hover:text-[#EAD17C] hover:underline"
                     >
-                      ls15086@stu.kcislk.ntpc.edu.tw
+                      chuxunqiu@gmail.com
                     </a>
                   </p>
                 </div>

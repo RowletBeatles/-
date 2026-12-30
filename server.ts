@@ -11,9 +11,11 @@ import {
   normalizeAppsScriptUrl,
 } from './src/utils/xlsxImageExtract.ts';
 import {
+  buildRenameItemPayload,
   buildReservationWritebackPayload,
   parseAppsScriptItemsJson,
   parseUnavailableSheetRows,
+  sanitizeLostItemName,
   validateReservationInput,
 } from './src/utils/lostFoundLogic.ts';
 import {
@@ -980,6 +982,7 @@ interface AppsScriptPostResult {
   deletedRows?: number;
   reservationUpdated?: boolean;
   calendarDeleted?: boolean;
+  columnIndex?: number;
   endpoint?: string;
 }
 
@@ -1125,6 +1128,7 @@ async function sendAppsScriptRequest(
         deletedRows?: number;
         reservationUpdated?: boolean;
         calendarDeleted?: boolean;
+        columnIndex?: number;
       };
       if (parsed && parsed.ok === false) {
         return {
@@ -1154,6 +1158,7 @@ async function sendAppsScriptRequest(
         deletedRows: parsed?.deletedRows,
         reservationUpdated: parsed?.reservationUpdated,
         calendarDeleted: parsed?.calendarDeleted,
+        columnIndex: parsed?.columnIndex,
         sheetName: parsed?.sheetName,
         reservationSheetName: parsed?.reservationSheetName,
         rows: parsed?.rows,
@@ -1637,6 +1642,125 @@ app.post(
       res.status(502).json({
         ok: false,
         error: '刪除 Google Sheets 失物資料時發生逾時或網路異常，請稍後再試。',
+      });
+    }
+  }
+);
+
+// Admin-only: Rename a lost item and automatically write back to Google Sheets Column F (物品名稱)
+app.post(
+  '/api/items/rename',
+  requireAdminAuth,
+  async (req: Request, res: Response) => {
+    res.setHeader('Cache-Control', 'no-store');
+    try {
+      const body = req.body ?? {};
+      const itemId =
+        typeof body.itemId === 'string' ? body.itemId.trim().slice(0, 60) : '';
+      const cleanName = sanitizeLostItemName(
+        typeof body.name === 'string' ? body.name : ''
+      );
+      if (!itemId) {
+        res.status(400).json({
+          ok: false,
+          error: '缺少失物編號。',
+        });
+        return;
+      }
+      if (!cleanName) {
+        res.status(400).json({
+          ok: false,
+          error: '請輸入有效的失物名稱（1～80 字）。',
+        });
+        return;
+      }
+
+      const rawEndpoint =
+        typeof body.appsScriptUrl === 'string' ? body.appsScriptUrl.trim() : '';
+      if (!rawEndpoint) {
+        res.json({
+          ok: true,
+          sheetUpdated: false,
+          code: 'NO_APPS_SCRIPT_URL',
+          warning: '尚未設定 Google Apps Script 網址，已先儲存失物名稱至網站與雲端資料庫。',
+        });
+        return;
+      }
+
+      const inspection = inspectAppsScriptUrl(rawEndpoint);
+      if (!inspection.ok || !inspection.normalizedUrl) {
+        res.status(400).json({
+          ok: false,
+          code: 'INVALID_APPS_SCRIPT_URL',
+          error:
+            inspection.error ||
+            '請先在「Sheets 連動」填寫有效的 Google Apps Script /exec 網址。',
+        });
+        return;
+      }
+
+      const built = buildRenameItemPayload(
+        {
+          id: itemId,
+          mainCategory:
+            typeof body.mainCategory === 'string'
+              ? body.mainCategory.trim().slice(0, 40)
+              : '',
+          subCategory:
+            typeof body.subCategory === 'string'
+              ? body.subCategory.trim().slice(0, 60)
+              : '',
+          itemSeq:
+            typeof body.itemSeq === 'number' && Number.isFinite(body.itemSeq)
+              ? Math.max(0, Math.floor(body.itemSeq))
+              : 0,
+        },
+        cleanName
+      );
+      if (!built.ok) {
+        res.status(400).json({ ok: false, error: built.error });
+        return;
+      }
+
+      const result = await postToAppsScript(inspection.normalizedUrl, built.payload);
+      sheetSyncCache.clear();
+
+      if (!result.ok) {
+        res.status(result.httpStatus).json({
+          ok: false,
+          code: result.code,
+          error: result.error,
+        });
+        return;
+      }
+
+      if (result.action !== 'rename_item') {
+        res.json({
+          ok: true,
+          sheetUpdated: false,
+          code: 'SCRIPT_OUTDATED',
+          warning:
+            '已更新網站與雲端中的失物名稱，但目前的 Apps Script 仍為舊版，尚未支援自動回寫「物品名稱」欄；請至「Sheets 連動」複製並重新部署 v2.7 範本。',
+        });
+        return;
+      }
+
+      res.json({
+        ok: true,
+        sheetUpdated: true,
+        sheetName: result.sheetName,
+        rowNumber: result.rowNumber,
+        columnIndex: result.columnIndex,
+        version: result.version,
+        message:
+          result.message ||
+          `已將 ${itemId} 命名為「${cleanName}」並自動回寫至 Google Sheets！`,
+      });
+    } catch (err) {
+      console.error('Error in /api/items/rename:', err);
+      res.status(502).json({
+        ok: false,
+        error: '回寫失物名稱至 Google Sheets 時發生逾時或網路異常，請稍後再試。',
       });
     }
   }

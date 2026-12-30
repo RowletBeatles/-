@@ -12,6 +12,7 @@ import {
   buildColumnsBDWritebackPayload,
   buildEnrichedSheetRows,
   buildGoogleCalendarLink,
+  buildRenameItemPayload,
   buildReservationWritebackPayload,
   deriveStudentCampusEmail,
   exportItemsToExcelCsv,
@@ -37,6 +38,7 @@ import {
   parseTabularRows,
   parseUnavailableDateExpression,
   parseUnavailableSheetRows,
+  sanitizeLostItemName,
   validateReservationInput,
 } from './lostFoundLogic';
 import {
@@ -80,21 +82,24 @@ test('decodeItemCode maps #X-Y-Z (including fullwidth Excel IME chars) to exact 
   assert.equal(c2.subCategory, '（一）水壺');
 });
 
-test('parseGoogleSheetCsv parses user 編號,圖片 attachment format and maps built-in images', () => {
+test('parseGoogleSheetCsv parses user 編號,圖片 attachment format and maps supplied knownImages', () => {
   const csv = `編號,圖片
 #1-1-1,
 #1-1-2,
 #1-2-1,
 #2-1-1,`;
-  const result = parseGoogleSheetCsv(csv);
+  const result = parseGoogleSheetCsv(csv, {
+    '#1-1-1': 'https://example.com/1-1-1.png',
+    '#2-1-1': 'https://example.com/2-1-1.png',
+  });
   assert.equal(result.mode, 'items');
   assert.equal(result.items.length, 4);
   assert.equal(result.items[0].id, '#1-1-1');
   assert.equal(result.items[0].mainCategory, '貴重物品');
-  assert.equal(result.items[0].imageUrl, '/assets/aistudio/1-1-1_9991aee5.png');
+  assert.equal(result.items[0].imageUrl, 'https://example.com/1-1-1.png');
   assert.equal(result.items[2].subCategory, '（二）其他重要證件');
   assert.equal(result.items[3].mainCategory, '日常用品');
-  assert.equal(result.items[3].imageUrl, '/assets/aistudio/2-1-1_bab84189.png');
+  assert.equal(result.items[3].imageUrl, 'https://example.com/2-1-1.png');
 });
 
 test('parseGoogleSheetCsv handles live Google Sheet headers (編號,總分類,細項分類,個體,圖片) including #3-1-3', () => {
@@ -185,7 +190,7 @@ test('Excel (.xlsx) round-trip preserves custom uploaded columns and adds websit
   const wb = XLSX.utils.book_new();
   const ws = XLSX.utils.aoa_to_sheet([
     ['編號', '圖片', '拾獲地點', '備註'],
-    ['#1-1-1', '', '圖書館二樓', ''],
+    ['#1-1-1', 'https://example.com/id-card.png', '圖書館二樓', ''],
     ['#3-6-1', 'https://example.com/airpods.png', '體育館', '白色外殼'],
   ]);
   XLSX.utils.book_append_sheet(wb, ws, '失物登記表');
@@ -195,7 +200,7 @@ test('Excel (.xlsx) round-trip preserves custom uploaded columns and adds websit
   assert.equal(parsed.mode, 'items');
   assert.equal(parsed.sheetName, '失物登記表');
   assert.equal(parsed.items.length, 2);
-  assert.equal(parsed.items[0].imageUrl, '/assets/aistudio/1-1-1_9991aee5.png');
+  assert.equal(parsed.items[0].imageUrl, 'https://example.com/id-card.png');
   assert.equal(parsed.items[0].extraColumns?.['拾獲地點'], '圖書館二樓');
   assert.equal(parsed.items[1].mainCategory, '電子用品');
   assert.equal(parsed.items[1].subCategory, '（六）耳機');
@@ -229,7 +234,7 @@ test('Excel (.xlsx) round-trip preserves custom uploaded columns and adds websit
   assert.equal(outRows[0]['拾獲地點'], '圖書館二樓');
   assert.equal(outRows[0]['總分類'], '貴重物品');
   assert.equal(outRows[0]['細分類'], '（一）學生證');
-  assert.equal(outRows[0]['圖片'], 'https://app.example.com/assets/aistudio/1-1-1_9991aee5.png');
+  assert.equal(outRows[0]['圖片'], 'https://example.com/id-card.png');
   assert.equal(outRows[1]['拾獲地點'], '體育館');
   assert.equal(outRows[1]['總分類'], '電子用品');
   assert.equal(outRows[1]['細分類'], '（六）耳機');
@@ -568,7 +573,7 @@ test('validateReservationInput enforces at-least-1-day-ahead Taipei date, slots,
   if (valid.ok) {
     assert.equal(valid.data.studentId, 'LS10011');
     assert.equal(valid.data.studentEmail, 'ls10011@stu.kcislk.ntpc.edu.tw');
-    assert.equal(valid.data.teacherEmail, 'ls15086@stu.kcislk.ntpc.edu.tw');
+    assert.equal(valid.data.teacherEmail, 'chuxunqiu@gmail.com');
     assert.equal(valid.data.pickupTimeLabel, '2026-12-23 下午大下課');
     assert.ok(!/[\r\n]/.test(valid.data.studentName));
 
@@ -1247,7 +1252,7 @@ test('buildReservationWritebackPayload enables immediate student and teacher ema
   assert.equal(payload.notifyMode, 'immediate-and-pickup-day-0800');
 });
 
-test('migrateLegacySheetsConfig upgrades pre-transfer localStorage defaults while preserving custom URLs', () => {
+test('migrateLegacySheetsConfig reverts failed ls15086 localStorage back to chuxunqiu defaults while preserving custom URLs', () => {
   const migrated = migrateLegacySheetsConfig({
     csvUrl: `https://docs.google.com/spreadsheets/d/${LEGACY_GOOGLE_SHEET_ID}/edit?gid=0#gid=0`,
     appsScriptUrl: `https://script.google.com/macros/s/${LEGACY_APPS_SCRIPT_ID}/exec`,
@@ -1259,13 +1264,14 @@ test('migrateLegacySheetsConfig upgrades pre-transfer localStorage defaults whil
   assert.equal(migrated.csvUrl, DEFAULT_GOOGLE_SHEET_URL);
   assert.equal(migrated.appsScriptUrl, DEFAULT_APPS_SCRIPT_URL);
   assert.equal(migrated.teacherEmail, DEFAULT_TEACHER_EMAIL);
-  assert.ok(migrated.csvUrl.includes('1VCrzN2gKhrZ7L66ozYb-wC62AvuAyT2CfeGIttyGf-Y'));
+  assert.equal(migrated.sourceMode, 'google-sheet');
+  assert.ok(migrated.csvUrl.includes('1Z9K_QF8iZlfDBsi38J9zxKdr1a_QSWDkuLhVIllbyaQ'));
   assert.ok(
     migrated.appsScriptUrl.includes(
-      'AKfycbymMpEY1qfeDOicj47ymyplxKDTKguQu4LzFvO_AcOVdjhkVwM6dwjq-brtZuVaDnY'
+      'AKfycbxSD8Y7P6UpqxYHOHgmlZNf9tFdxjEC7nsewBcNYSw'
     )
   );
-  assert.equal(migrated.teacherEmail, 'ls15086@stu.kcislk.ntpc.edu.tw');
+  assert.equal(migrated.teacherEmail, 'chuxunqiu@gmail.com');
 
   const custom = migrateLegacySheetsConfig({
     csvUrl: 'https://docs.google.com/spreadsheets/d/CUSTOM_SHEET_999/edit',
@@ -1283,27 +1289,82 @@ test('migrateLegacySheetsConfig upgrades pre-transfer localStorage defaults whil
 test('parseAppsScriptItemsJson converts Apps Script GET JSON into tabular rows and LostItems', () => {
   const sampleJson = JSON.stringify({
     ok: true,
-    version: '2.6',
+    version: '2.7',
     sheetName: '遺失物列表',
     items: [
-      { 編號: '#1-1-1', 總分類: '貴重物品', 細項分類: '（一）學生證', 個體: 1, 圖片: '' },
-      { 編號: '#3-1-4', 總分類: '電子用品', 細項分類: '（一）電子手錶', 個體: 4, 圖片: '' },
+      { 編號: '#1-1-1', 總分類: '貴重物品', 細項分類: '（一）學生證', 個體: 1, 圖片: '', 物品名稱: '藍色卡套學生證' },
+      { 編號: '#3-1-4', 總分類: '電子用品', 細項分類: '（一）電子手錶', 個體: 4, 圖片: '', 物品名稱: '' },
     ],
   });
   const rows = parseAppsScriptItemsJson(sampleJson);
   assert.ok(rows);
   assert.equal(rows.length, 3);
-  assert.deepEqual(rows[0], ['編號', '總分類', '細項分類', '個體', '圖片']);
+  assert.deepEqual(rows[0], ['編號', '總分類', '細項分類', '個體', '圖片', '物品名稱']);
 
   const parsed = parseGoogleSheetCsv(sampleJson, undefined, true);
   assert.equal(parsed.mode, 'items');
   assert.equal(parsed.items.length, 2);
+  assert.equal(parsed.items[0].name, '藍色卡套學生證');
   assert.equal(parsed.items[1].id, '#3-1-4');
   assert.equal(parseAppsScriptItemsJson('編號,圖片\n#1-1-1,'), null);
 });
 
+test('item naming sanitization, rename write-back payload, and Column F parsing work end-to-end', () => {
+  assert.equal(sanitizeLostItemName('  深藍保溫水壺\r\n換行  '), '深藍保溫水壺 換行');
+  assert.equal(sanitizeLostItemName('   '), '');
+  assert.equal(sanitizeLostItemName('名'.repeat(100)).length, 80);
 
+  const renameBuilt = buildRenameItemPayload(
+    {
+      id: '#2-1-3',
+      mainCategory: '日常用品',
+      subCategory: '（一）水壺',
+      itemSeq: 3,
+    },
+    '  象印白色保溫瓶  '
+  );
+  assert.equal(renameBuilt.ok, true);
+  if (renameBuilt.ok) {
+    assert.equal(renameBuilt.payload.type, 'rename_item');
+    assert.equal(renameBuilt.payload.itemId, '#2-1-3');
+    assert.equal(renameBuilt.payload.name, '象印白色保溫瓶');
+    assert.equal(renameBuilt.payload.itemSeq, 3);
+  }
+  const emptyRename = buildRenameItemPayload(
+    { id: '#2-1-3', mainCategory: '日常用品', subCategory: '（一）水壺', itemSeq: 3 },
+    '   '
+  );
+  assert.equal(emptyRename.ok, false);
 
+  const bdPayload = buildColumnsBDWritebackPayload([
+    {
+      id: '#2-1-3',
+      name: '象印白色保溫瓶',
+      mainCategory: '日常用品',
+      subCategory: '（一）水壺',
+      itemSeq: 3,
+    },
+    {
+      id: '#1-1-1',
+      name: '失物 1',
+      mainCategory: '貴重物品',
+      subCategory: '（一）學生證',
+      itemSeq: 1,
+    },
+  ]);
+  assert.equal(bdPayload.items[0].name, '象印白色保溫瓶');
+  assert.equal(bdPayload.items[1].name, undefined);
 
-
-
+  const parsedWithColF = parseTabularRows(
+    [
+      ['編號', '總分類', '細項分類', '個體', '圖片', '物品名稱'],
+      ['#2-1-3', '日常用品', '（一）水壺', '3', '', '象印白色保溫瓶'],
+    ],
+    {},
+    0,
+    undefined,
+    true
+  );
+  assert.equal(parsedWithColF.mode, 'items');
+  assert.equal(parsedWithColF.items[0].name, '象印白色保溫瓶');
+});

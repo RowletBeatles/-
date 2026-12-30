@@ -33,8 +33,8 @@ function signTestJwt(
 }
 
 test('firebaseAdminLogic normalizes emails and validates Firestore doc IDs', () => {
-  assert.equal(normalizeAdminEmail('  LS15086@STU.KCISLK.NTPC.EDU.TW '), ROOT_OWNER_EMAIL);
-  assert.equal(isRootOwnerEmail('LS15086@STU.KCISLK.NTPC.EDU.TW'), true);
+  assert.equal(normalizeAdminEmail('  ChuXunQiu@GMAIL.COM '), ROOT_OWNER_EMAIL);
+  assert.equal(isRootOwnerEmail('ChuXunQiu@GMAIL.COM'), true);
   assert.equal(isRootOwnerEmail('student@kcis.ntpc.edu.tw'), false);
   assert.equal(isValidAdminEmail('teacher@kcis.ntpc.edu.tw'), true);
   assert.equal(isValidAdminEmail('not-an-email'), false);
@@ -57,7 +57,7 @@ test('validateNewAllowlistInput blocks invalid, root owner, and duplicate emails
   assert.equal(badEmail.ok, false);
   assert.equal(badEmail.code, 'INVALID_EMAIL');
 
-  const ownerDup = validateNewAllowlistInput('LS15086@stu.kcislk.ntpc.edu.tw', 'Owner', []);
+  const ownerDup = validateNewAllowlistInput('ChuXunQiu@gmail.com', 'Owner', []);
   assert.equal(ownerDup.ok, false);
   assert.equal(ownerDup.code, 'ALREADY_OWNER');
 

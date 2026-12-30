@@ -1,6 +1,5 @@
 import * as XLSX from 'xlsx';
 import { CATEGORY_DEFINITIONS } from '../data/categories';
-import { BUILTIN_IMAGE_BY_CODE } from '../data/seedItems';
 import type { LostItem, SearchLogEntry } from '../types';
 import {
   buildEnrichedSheetRows,
@@ -50,7 +49,7 @@ function sheetToStringRows(sheet: XLSX.WorkSheet): string[][] {
 export function parseExcelFileBuffer(
   buffer: ArrayBuffer | Uint8Array,
   fileName: string,
-  knownImages: Record<string, string> = BUILTIN_IMAGE_BY_CODE,
+  knownImages: Record<string, string> = {},
   existingItemsCount = 0
 ): ExcelParseResult {
   let workbook: XLSX.WorkBook;

@@ -1,101 +1,37 @@
-import type { LostItem } from '../types.ts';
-
 /**
- * Exact 4 test items matching the user's uploaded CSV (`編號,圖片`: #1-1-1, #1-1-2, #1-2-1, #2-1-1)
- * and the 4 uploaded image assets mapped by their `#X-Y-Z` numbering logic.
- */
-export const SEED_LOST_ITEMS: LostItem[] = [
-  {
-    id: '#1-1-1',
-    name: '失物 1',
-    mainCategoryCode: 1,
-    subCategoryCode: 1,
-    itemSeq: 1,
-    mainCategory: '貴重物品',
-    subCategory: '（一）學生證',
-    imageUrl: '/assets/aistudio/1-1-1_9991aee5.png',
-    isTestData: true,
-  },
-  {
-    id: '#1-1-2',
-    name: '失物 2',
-    mainCategoryCode: 1,
-    subCategoryCode: 1,
-    itemSeq: 2,
-    mainCategory: '貴重物品',
-    subCategory: '（一）學生證',
-    imageUrl: '/assets/aistudio/1-1-2_0536315b.png',
-    isTestData: true,
-  },
-  {
-    id: '#1-2-1',
-    name: '失物 3',
-    mainCategoryCode: 1,
-    subCategoryCode: 2,
-    itemSeq: 1,
-    mainCategory: '貴重物品',
-    subCategory: '（二）其他重要證件',
-    imageUrl: '/assets/aistudio/1-2-1_b486ce50.png',
-    isTestData: true,
-  },
-  {
-    id: '#2-1-1',
-    name: '失物 4',
-    mainCategoryCode: 2,
-    subCategoryCode: 1,
-    itemSeq: 1,
-    mainCategory: '日常用品',
-    subCategory: '（一）水壺',
-    imageUrl: '/assets/aistudio/2-1-1_bab84189.png',
-    isTestData: true,
-  },
-];
-
-/**
- * Known uploaded test asset mapping so importing a blank `編號,圖片` CSV like the user's
- * attachment automatically links the matching `#X-Y-Z` image and allows exporting it back to Excel.
- */
-export const BUILTIN_IMAGE_BY_CODE: Record<string, string> = {
-  '#1-1-1': '/assets/aistudio/1-1-1_9991aee5.png',
-  '#1-1-2': '/assets/aistudio/1-1-2_0536315b.png',
-  '#1-2-1': '/assets/aistudio/1-2-1_b486ce50.png',
-  '#2-1-1': '/assets/aistudio/2-1-1_bab84189.png',
-};
-
-/**
- * Legacy personal developer defaults (used to auto-migrate returning browsers' localStorage
- * during the first transfer to the new account).
+ * Previously attempted transfer defaults (auto-migrated back to the active working config
+ * for any browser that cached them in localStorage).
  */
 export const LEGACY_GOOGLE_SHEET_ID =
-  '1Z9K_QF8iZlfDBsi38J9zxKdr1a_QSWDkuLhVIllbyaQ';
+  '1VCrzN2gKhrZ7L66ozYb-wC62AvuAyT2CfeGIttyGf-Y';
 export const LEGACY_APPS_SCRIPT_ID =
-  'AKfycbxSD8Y7P6UpqxYHOHgmlZNf9tFdxjEC7nsewBcNYSw';
-export const LEGACY_TEACHER_EMAIL = 'chuxunqiu@gmail.com';
+  'AKfycbymMpEY1qfeDOicj47ymyplxKDTKguQu4LzFvO_AcOVdjhkVwM6dwjq-brtZuVaDnY';
+export const LEGACY_TEACHER_EMAIL = 'ls15086@stu.kcislk.ntpc.edu.tw';
 
 /**
- * Transferred Google Sheet (First Transfer):
- * https://docs.google.com/spreadsheets/d/1VCrzN2gKhrZ7L66ozYb-wC62AvuAyT2CfeGIttyGf-Y/edit?gid=0#gid=0
+ * Active bound Google Sheet (chuxunqiu):
+ * https://docs.google.com/spreadsheets/d/1Z9K_QF8iZlfDBsi38J9zxKdr1a_QSWDkuLhVIllbyaQ/edit?gid=0#gid=0
  */
 export const DEFAULT_GOOGLE_SHEET_ID =
-  '1VCrzN2gKhrZ7L66ozYb-wC62AvuAyT2CfeGIttyGf-Y';
+  '1Z9K_QF8iZlfDBsi38J9zxKdr1a_QSWDkuLhVIllbyaQ';
 export const DEFAULT_GOOGLE_SHEET_URL =
   `https://docs.google.com/spreadsheets/d/${DEFAULT_GOOGLE_SHEET_ID}/edit?gid=0#gid=0`;
 export const DEFAULT_GOOGLE_SHEET_CSV_URL =
   `https://docs.google.com/spreadsheets/d/${DEFAULT_GOOGLE_SHEET_ID}/export?format=csv&gid=0`;
 
 /**
- * Transferred Google Apps Script Web App Deployment ID (First Transfer):
- * AKfycbymMpEY1qfeDOicj47ymyplxKDTKguQu4LzFvO_AcOVdjhkVwM6dwjq-brtZuVaDnY
+ * Active Google Apps Script Web App Deployment ID (chuxunqiu):
+ * AKfycbxSD8Y7P6UpqxYHOHgmlZNf9tFdxjEC7nsewBcNYSw
  */
 export const DEFAULT_APPS_SCRIPT_ID =
-  'AKfycbymMpEY1qfeDOicj47ymyplxKDTKguQu4LzFvO_AcOVdjhkVwM6dwjq-brtZuVaDnY';
+  'AKfycbxSD8Y7P6UpqxYHOHgmlZNf9tFdxjEC7nsewBcNYSw';
 export const DEFAULT_APPS_SCRIPT_URL =
   `https://script.google.com/macros/s/${DEFAULT_APPS_SCRIPT_ID}/exec`;
 
 /**
- * Transferred official notification & contact email (First Transfer).
+ * Active teacher notification & contact email (chuxunqiu).
  */
-export const DEFAULT_TEACHER_EMAIL = 'ls15086@stu.kcislk.ntpc.edu.tw';
+export const DEFAULT_TEACHER_EMAIL = 'chuxunqiu@gmail.com';
 
 export const APPS_SCRIPT_TEMPLATE = `/**
  * =====================================================================
@@ -104,22 +40,22 @@ export const APPS_SCRIPT_TEMPLATE = `/**
  *         （若不小心貼在 myFunction() 大括號裡面，Google 會回報「找不到 doPost」！）
  * =====================================================================
  *
- * 失物招領處 version 1.0 — Google Sheets + Google 日曆 + 預約即時雙向通知（老師＋學生校園信箱）+ 預約日 08:00 提醒範本 (v2.6)
- * 新增與修正項目：
- *   • 【v2.6 新增】預約當下立即寄信通知老師（SEND_IMMEDIATE_BOOKING_EMAIL 預設為 true），並同步於預約日 08:00 再次提醒
- *   • 【v2.6 新增】預約完成自動寄送通知信至學生校園信箱（僅限合法學號 lsxxxxx / ljxxxxx@stu.kcislk.ntpc.edu.tw），通知領取資訊並附防冒領回報提醒
- *   • 【v2.4 新增】完成預約永久刪除（delete_item）：管理員點選「完成預約」後，自動將該遺失物從主試算表刪除並標記預約已完成
- *   • 【v2.4 新增】撤回預約同步（withdraw_reservation）：管理員點選「撤回預約」後，同步更新預約狀態並取消對應 Google 日曆行程與 08:00 提醒
+ * 失物招領處 version 1.0 — Google Sheets + 失物命名自動回寫 + Google 日曆 + 預約即時雙向通知 + 08:00 提醒範本 (v2.7)
+ * 新增與核心項目：
+ *   • 【v2.7 新增】失物命名自動回寫（rename_item 與 sync_images）：自動偵測或於 F 欄建立「物品名稱」，將管理員輸入的名稱回寫試算表（絕不覆蓋 E 欄圖片）
+ *   • 【v2.6】預約當下立即寄信通知老師（SEND_IMMEDIATE_BOOKING_EMAIL 預設為 true），並同步於預約日 08:00 再次提醒
+ *   • 【v2.6】預約完成自動寄送通知信至學生校園信箱（僅限合法學號 lsxxxxx / ljxxxxx@stu.kcislk.ntpc.edu.tw）
+ *   • 【v2.4】完成預約永久刪除（delete_item）與撤回預約同步（withdraw_reservation）
  *   • 下課領取時間：上午大下課 09:45–10:05 / 下午大下課 14:50–15:05
- *   • 強化 Google 日曆聯動、手動 08:00 測試通知、週末與不可預約時間排除、LockService 排隊鎖與 CacheService 快取
+ *   • 強化 Google 日曆聯動、週末與不可預約時間排除、LockService 排隊鎖與 CacheService 快取
  *
  * 工作表對應（自動相容現有分頁名稱）：
- *   • 工作表 1（遺失物列表）：A 編號 | B 總分類 | C 細項分類 | D 個體 | E 圖片（保留原圖）
+ *   • 工作表 1（遺失物列表）：A 編號 | B 總分類 | C 細項分類 | D 個體 | E 圖片（保留原圖）| F 物品名稱（自動建立）
  *   • 預約工作表（預約紀錄 / 工作表2）：
  *     A 預約項目 | B 姓名 | C 學號 | D 預約時間 | E 建立時間 | F 領取日期 | G 通知信箱 | H 日曆同步 | I 當日08:00提醒／狀態
  *   • 排除時間表（可預約時間 / 可預約時間表）：單日 (yyyy/m/d) 或區間 (yyyy/m/d–yyyy/m/d)
  *
- * 3 步驟完成部署（升級 v2.6 務必依序執行）：
+ * 3 步驟完成部署（升級 v2.7 務必依序執行）：
  *   1. Ctrl+A 清空編輯器 → 貼上整段程式碼 → 按 Ctrl+S 儲存
  *   2. 上方函式選單選擇「authorizeAllPermissions」→ 點「執行」→ 在彈出視窗允許所有權限
  *   3. 右上角「部署 → 管理部署作業 → 編輯（鉛筆）」→ 版本務必選「新版本」、
@@ -421,6 +357,28 @@ function updateReservationRowStatus_(reservationSheet, itemId, studentId, pickup
   return false;
 }
 
+function getOrCreateNameColumn_(sheet) {
+  if (sheet.getLastRow() === 0) {
+    sheet.appendRow(['編號', '總分類', '細項分類', '個體', '圖片', '物品名稱']);
+    return 6;
+  }
+  var lastCol = Math.max(5, sheet.getLastColumn());
+  var headers = sheet.getRange(1, 1, 1, lastCol).getValues()[0];
+  for (var i = 0; i < headers.length; i++) {
+    var norm = String(headers[i] || '').replace(/\\s+/g, '').toLowerCase();
+    if (norm === '物品名稱' || norm === '名稱' || norm === '品名' || norm === 'name' || norm === 'title') {
+      return i + 1;
+    }
+  }
+  var targetCol = Math.max(6, lastCol + 1);
+  // If Column F (index 5) exists in range but header is blank, reuse Column F cleanly
+  if (headers.length >= 6 && !String(headers[5] || '').trim()) {
+    targetCol = 6;
+  }
+  sheet.getRange(1, targetCol).setValue('物品名稱');
+  return targetCol;
+}
+
 function handleAction_(payload) {
   var actionType = String(payload.type || '');
   var ss = getTargetSpreadsheet_();
@@ -452,7 +410,7 @@ function handleAction_(payload) {
       handled: true,
       action: 'ping',
       pong: true,
-      version: '2.6',
+      version: '2.7',
       sheetName: sheet.getName(),
       reservationSheetName: reservationSheet.getName(),
       unavailableSheetName: schedSheet ? schedSheet.getName() : '',
@@ -478,6 +436,59 @@ function handleAction_(payload) {
   }
 
   try {
+    if (actionType === 'rename_item') {
+      var renameKey = normalizeIdForSheet_(payload.itemId || payload.id || '');
+      var safeName = sanitizeSheetCell_(payload.name || '').slice(0, 80);
+      if (!renameKey) {
+        return { ok: false, handled: true, action: 'rename_item', error: '缺少要命名的失物編號。' };
+      }
+      if (!safeName) {
+        return { ok: false, handled: true, action: 'rename_item', error: '請輸入有效的失物名稱。' };
+      }
+      var nameCol = getOrCreateNameColumn_(sheet);
+      var lastRenameRow = sheet.getLastRow();
+      var matchedRowNum = 0;
+      if (lastRenameRow > 1) {
+        var colAVals = sheet.getRange(2, 1, lastRenameRow - 1, 1).getValues();
+        for (var rIdx = 0; rIdx < colAVals.length; rIdx++) {
+          if (normalizeIdForSheet_(colAVals[rIdx][0]) === renameKey) {
+            matchedRowNum = rIdx + 2;
+            break;
+          }
+        }
+      }
+      var createdRow = false;
+      if (matchedRowNum > 0) {
+        sheet.getRange(matchedRowNum, nameCol).setValue(safeName);
+      } else {
+        var newRow = new Array(Math.max(nameCol, 6)).join(',').split(',').map(function() { return ''; });
+        newRow[0] = renameKey;
+        newRow[1] = sanitizeSheetCell_(payload.mainCategory || '');
+        newRow[2] = sanitizeSheetCell_(payload.subCategory || '');
+        newRow[3] = payload.itemSeq || '';
+        newRow[4] = '';
+        newRow[nameCol - 1] = safeName;
+        sheet.appendRow(newRow);
+        matchedRowNum = sheet.getLastRow();
+        createdRow = true;
+      }
+      SpreadsheetApp.flush();
+      clearItemsCache_();
+      return {
+        ok: true,
+        handled: true,
+        action: 'rename_item',
+        version: '2.7',
+        sheetName: sheet.getName(),
+        itemId: renameKey,
+        name: safeName,
+        columnIndex: nameCol,
+        rowNumber: matchedRowNum,
+        createdRow: createdRow,
+        message: '已將 ' + renameKey + ' 命名為「' + safeName + '」並回寫試算表「' + sheet.getName() + '」。'
+      };
+    }
+
     if (actionType === 'delete_item') {
       var deleteTargetKey = normalizeIdForSheet_(payload.itemId || '');
       if (!deleteTargetKey) {
@@ -510,7 +521,7 @@ function handleAction_(payload) {
         ok: true,
         handled: true,
         action: 'delete_item',
-        version: '2.6',
+        version: '2.7',
         sheetName: sheet.getName(),
         deletedRows: deletedRows,
         reservationUpdated: resDoneUpdated,
@@ -537,7 +548,7 @@ function handleAction_(payload) {
         ok: true,
         handled: true,
         action: 'withdraw_reservation',
-        version: '2.6',
+        version: '2.7',
         reservationUpdated: resWithdrawUpdated,
         calendarDeleted: withdrawCalDeleted,
         message: '已於預約紀錄標記撤回預約' + (withdrawCalDeleted ? '並移除日曆行程。' : '。')
@@ -687,7 +698,7 @@ function handleAction_(payload) {
               '• 預約領取時間：' + pickupTime + '（' + startStr + '–' + endStr + '）',
               '• 領取地點：學務處生輔組（失物招領處）',
               '',
-              '請於預約時段攜帶學生證前往學務處生輔組核對領取。',
+              '請於預約時段前往學務處生輔組核對領取。',
               '※ 若非本人申請此預約，請儘速前往學務處生輔組告知老師，或來信 ' + teacherEmail + ' 協助撤回預約。'
             ].join('\\n')
           });
@@ -701,7 +712,7 @@ function handleAction_(payload) {
         ok: true,
         handled: true,
         action: 'reservation',
-        version: '2.6',
+        version: '2.7',
         sheetWritten: true,
         sheetName: reservationSheet.getName(),
         rowNumber: reservationSheet.getLastRow(),
@@ -739,25 +750,34 @@ function handleAction_(payload) {
       Array.isArray(payload.items)
     ) {
       if (sheet.getLastRow() === 0) {
-        sheet.appendRow(['編號', '總分類', '細項分類', '個體', '圖片']);
+        sheet.appendRow(['編號', '總分類', '細項分類', '個體', '圖片', '物品名稱']);
       }
+      var hasAnyItemName = payload.items.some(function(it) {
+        return it && String(it.name || '').trim().length > 0;
+      });
+      var syncNameCol = hasAnyItemName ? getOrCreateNameColumn_(sheet) : 0;
+
       var data = sheet.getDataRange().getValues();
       var rowById = {};
       for (var i = 1; i < data.length; i++) {
-        var key = String(data[i][0] || '').trim();
+        var key = normalizeIdForSheet_(data[i][0] || '');
         if (key) rowById[key] = i + 1;
       }
 
       var preserveImages = payload.preserveImageColumn !== false;
       payload.items.forEach(function(item) {
-        var idStr = String(item.id || '').trim();
+        var idStr = normalizeIdForSheet_(item.id || '');
         if (!idStr) return;
         var rowNum = rowById[idStr];
         var bVal = item.mainCategory || '';
         var cVal = item.subCategory || '';
         var dVal = item.itemSeq || '';
+        var itemNameVal = sanitizeSheetCell_(item.name || '').slice(0, 80);
         if (rowNum) {
           sheet.getRange(rowNum, 2, 1, 3).setValues([[bVal, cVal, dVal]]);
+          if (syncNameCol > 0 && itemNameVal) {
+            sheet.getRange(rowNum, syncNameCol).setValue(itemNameVal);
+          }
           if (!preserveImages && isPublicImageUrl_(item.imageUrl)) {
             var imgCell = sheet.getRange(rowNum, 5);
             if (!cellHasContentOrImage_(imgCell)) {
@@ -766,16 +786,21 @@ function handleAction_(payload) {
           }
           updated++;
         } else {
-          sheet.appendRow([
-            idStr,
-            bVal,
-            cVal,
-            dVal,
-            (!preserveImages && isPublicImageUrl_(item.imageUrl)) ? item.imageUrl : ''
-          ]);
+          var rowLen = Math.max(syncNameCol || 5, 5);
+          var appendArr = new Array(rowLen).join(',').split(',').map(function() { return ''; });
+          appendArr[0] = idStr;
+          appendArr[1] = bVal;
+          appendArr[2] = cVal;
+          appendArr[3] = dVal;
+          appendArr[4] = (!preserveImages && isPublicImageUrl_(item.imageUrl)) ? item.imageUrl : '';
+          if (syncNameCol > 0 && itemNameVal) {
+            appendArr[syncNameCol - 1] = itemNameVal;
+          }
+          sheet.appendRow(appendArr);
           appended++;
         }
       });
+      SpreadsheetApp.flush();
       clearItemsCache_();
     }
 
@@ -783,7 +808,7 @@ function handleAction_(payload) {
       ok: true,
       handled: true,
       action: actionType,
-      version: '2.6',
+      version: '2.7',
       updated: updated,
       appended: appended
     };
@@ -1020,7 +1045,7 @@ function doGet(e) {
       });
     var responseJson = JSON.stringify({
       ok: true,
-      version: '2.6',
+      version: '2.7',
       sheetName: sheet.getName(),
       reservationSheetName: reservationSheet.getName(),
       items: items
@@ -1045,8 +1070,8 @@ function doPost(e) {
 }
 
 /**
- * 首次部署或升級 v2.6 前請點上方「執行」跑一次此函式：
- * 一次完成「試算表寫入 + Google 日曆建立行程 + 老師與學生校園信箱即時通知 + 每日 08:00 提醒排程」授權！
+ * 首次部署或升級 v2.7 前請點上方「執行」跑一次此函式：
+ * 一次完成「試算表讀寫（含失物命名回寫）+ Google 日曆建立行程 + 老師與學生校園信箱即時通知 + 每日 08:00 提醒排程」授權！
  */
 function authorizeAllPermissions() {
   var ss = getTargetSpreadsheet_();
@@ -1056,7 +1081,7 @@ function authorizeAllPermissions() {
   var quota = MailApp.getRemainingDailyQuota();
   var triggerOk = ensureMorningReminderTrigger_();
   Logger.log(
-    'v2.6 授權成功！物品表：' + sheet1.getName() +
+    'v2.7 授權成功！物品表：' + sheet1.getName() +
     '（' + sheet1.getLastRow() + ' 列）、預約表：' + sheet2.getName() +
     '（' + sheet2.getLastRow() + ' 列）、日曆：' + cal.getName() +
     '、大下課時段：09:45–10:05 / 14:50–15:05' +

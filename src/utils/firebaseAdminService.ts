@@ -100,7 +100,7 @@ export type FirebaseAdminVerificationResult =
 /**
  * Verifies whether the signed-in Google account is an authorized KCIS administrator:
  * 1. Checks active `/admins/{uid}` document.
- * 2. If root owner (`ls15086@stu.kcislk.ntpc.edu.tw`) without doc yet, bootstraps `/admins/{uid}` with `role: 'owner'`.
+ * 2. If root owner (`chuxunqiu@gmail.com`) without doc yet, bootstraps `/admins/{uid}` with `role: 'owner'`.
  * 3. Checks `/adminAllowlist` scoped strictly to the caller's verified email; if pre-authorized, activates `/admins/{uid}`.
  * 4. Otherwise returns `authorized: false` (non-admin students are blocked cleanly).
  */

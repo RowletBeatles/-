@@ -39,7 +39,7 @@ service cloud.firestore {
 
     // Bootstrapped Root Owner (hardcoded verified runtime owner email)
     function isRootOwnerEmail() {
-      return isVerifiedUser() && request.auth.token.email.lower() == 'ls15086@stu.kcislk.ntpc.edu.tw';
+      return isVerifiedUser() && request.auth.token.email.lower() == 'chuxunqiu@gmail.com';
     }
 
     // Role lookup strictly from trusted Firestore documents (never client claims)
@@ -315,7 +315,7 @@ service cloud.firestore {
           ) ||
           (
             isOwnerAdmin()
-            && existing().email != 'ls15086@stu.kcislk.ntpc.edu.tw'
+            && existing().email != 'chuxunqiu@gmail.com'
             && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'photoURL', 'lastLoginAt'])
           )
         );
@@ -323,7 +323,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidId(adminUid)
         && isOwnerAdmin()
-        && existing().email != 'ls15086@stu.kcislk.ntpc.edu.tw'
+        && existing().email != 'chuxunqiu@gmail.com'
         && request.auth.uid != adminUid;
     }
 
@@ -350,7 +350,7 @@ service cloud.firestore {
         && isValidEmailKey(entryId)
         && isValidAllowlistEntry(incoming(), entryId)
         && isOwnerAdmin()
-        && existing().email != 'ls15086@stu.kcislk.ntpc.edu.tw'
+        && existing().email != 'chuxunqiu@gmail.com'
         && incoming().email == existing().email
         && incoming().createdAt == existing().createdAt
         && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'note', 'addedByUid', 'addedByEmail']);
@@ -358,7 +358,7 @@ service cloud.firestore {
       allow delete: if isVerifiedUser()
         && isValidEmailKey(entryId)
         && isAdmin()
-        && existing().email != 'ls15086@stu.kcislk.ntpc.edu.tw'
+        && existing().email != 'chuxunqiu@gmail.com'
         && (isOwnerAdmin() || existing().role == 'admin');
     }
 

@@ -1,6 +1,5 @@
 import { decodeItemCode } from '../data/categories.ts';
 import {
-  BUILTIN_IMAGE_BY_CODE,
   DEFAULT_APPS_SCRIPT_URL,
   DEFAULT_GOOGLE_SHEET_URL,
   DEFAULT_TEACHER_EMAIL,
@@ -334,7 +333,7 @@ const KNOWN_HEADER_ALIASES = {
   id: ['編號', 'id', 'code', '物品編號', '失物編號'],
   image: ['圖片', '圖片網址', 'image', 'imageurl', 'photo', '照片', '照片網址'],
   imageFormula: ['圖片預覽公式', 'imageformula'],
-  name: ['名稱', '品名', '物品名稱', 'name', 'title'],
+  name: ['名稱', '品名', '物品名稱', '失物名稱', 'name', 'title'],
   mainCategory: ['總分類', '總分類名稱', 'maincategory', 'category'],
   subCategory: ['細分類', '細項分類', '分類細項名稱', 'subcategory'],
   mainCode: ['總分類代碼', 'maincategorycode'],
@@ -428,7 +427,7 @@ export function formatAppsScriptEndpoint(rawInput: string): string {
  */
 export function parseTabularRows(
   rows: string[][],
-  knownImages: Record<string, string> = BUILTIN_IMAGE_BY_CODE,
+  knownImages: Record<string, string> = {},
   existingItemsCount = 0,
   rowImages?: Record<number, string>,
   allowEmptyItems = false
@@ -572,7 +571,6 @@ export function parseTabularRows(
       extraColumns: Object.keys(extraColumns).length > 0 ? extraColumns : undefined,
       listedAt: nowIso,
       updatedAt: nowIso,
-      isTestData: false,
     });
   }
 
@@ -597,12 +595,64 @@ export function getRowsPendingBDWriteback(
 }
 
 /**
- * Builds the Google Apps Script write-back payload that populates ONLY Columns B–D
- * (`總分類`, `細項分類`, `個體`) and explicitly leaves Column E embedded images untouched.
+ * Sanitizes a user-entered lost item display name (strips control/newline chars and caps at 80 chars).
+ */
+export function sanitizeLostItemName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  return raw.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+/**
+ * Validates and builds the Apps Script v2.7 `rename_item` payload that writes
+ * a custom item name to the Google Sheets 「物品名稱」 column without touching Column E images.
+ */
+export function buildRenameItemPayload(
+  item: Pick<LostItem, 'id' | 'mainCategory' | 'subCategory' | 'itemSeq'>,
+  rawName: unknown
+):
+  | {
+      ok: true;
+      payload: {
+        type: 'rename_item';
+        itemId: string;
+        name: string;
+        mainCategory: string;
+        subCategory: string;
+        itemSeq: number;
+      };
+    }
+  | { ok: false; error: string } {
+  const name = sanitizeLostItemName(rawName);
+  if (!name) {
+    return { ok: false, error: '請輸入失物名稱（1～80 字）。' };
+  }
+  const decoded = decodeItemCode(item.id);
+  const itemId = decoded?.normalizedId || item.id.trim();
+  if (!itemId) {
+    return { ok: false, error: '缺少有效的失物編號。' };
+  }
+  return {
+    ok: true,
+    payload: {
+      type: 'rename_item',
+      itemId,
+      name,
+      mainCategory: decoded?.mainCategory || item.mainCategory,
+      subCategory: decoded?.subCategory || item.subCategory,
+      itemSeq: decoded?.itemSeq || item.itemSeq,
+    },
+  };
+}
+
+/**
+ * Builds the Google Apps Script write-back payload that populates Columns B–D
+ * (`總分類`, `細項分類`, `個體`) and optional custom `物品名稱` (Column F)
+ * while explicitly leaving Column E embedded images untouched.
  */
 export function buildColumnsBDWritebackPayload(
   items: Array<
     Pick<LostItem, 'id' | 'mainCategory' | 'subCategory' | 'itemSeq'> & {
+      name?: string;
       sheetRow?: number;
     }
   >
@@ -616,12 +666,15 @@ export function buildColumnsBDWritebackPayload(
       const mainCategory = decoded?.mainCategory || it.mainCategory;
       const subCategory = decoded?.subCategory || it.subCategory;
       const itemSeq = decoded?.itemSeq || it.itemSeq;
+      const cleanName = sanitizeLostItemName(it.name);
+      const isDefaultPlaceholder = /^失物\s*[\d-]+$/.test(cleanName);
       return {
         id: decoded?.normalizedId || it.id,
         sheetRow: it.sheetRow,
         mainCategory,
         subCategory,
         itemSeq,
+        ...(cleanName && !isDefaultPlaceholder ? { name: cleanName } : {}),
         columns: [mainCategory, subCategory, itemSeq] as [string, string, number],
         imageUrl: '',
       };
@@ -681,7 +734,7 @@ export function parseAppsScriptItemsJson(rawText: string): string[][] | null {
 
 export function parseGoogleSheetCsv(
   csvText: string,
-  knownImages: Record<string, string> = BUILTIN_IMAGE_BY_CODE,
+  knownImages: Record<string, string> = {},
   allowEmptyItems = false
 ): SheetParseResult {
   const scriptRows = parseAppsScriptItemsJson(csvText);
@@ -736,7 +789,6 @@ function mergeMatchedItem(prev: LostItem, inc: LostItem, nowIso: string): LostIt
     listedAt: prev.listedAt || inc.listedAt || prev.updatedAt || nowIso,
     delist: prev.delist ? { ...prev.delist } : inc.delist,
     updatedAt: nowIso,
-    isTestData: false,
   };
 }
 
@@ -1817,13 +1869,19 @@ export function migrateLegacySheetsConfig(saved: Partial<SheetsConfig> | null | 
       ? DEFAULT_TEACHER_EMAIL
       : rawTeacherEmail;
 
+  const savedSourceMode = saved?.sourceMode as string | undefined;
+  const resolvedSourceMode: SheetsConfig['sourceMode'] =
+    savedSourceMode === 'uploaded-excel' || savedSourceMode === 'uploaded-csv'
+      ? savedSourceMode
+      : 'google-sheet';
+
   return {
     csvUrl: migratedCsvUrl,
     appsScriptUrl: migratedAppsScriptUrl,
     teacherEmail: migratedTeacherEmail,
     lastSyncedAt: saved?.lastSyncedAt ?? null,
     lastWriteBackAt: saved?.lastWriteBackAt ?? null,
-    sourceMode: saved?.sourceMode ?? 'test-data',
+    sourceMode: resolvedSourceMode,
     autoSyncOnLoad: saved?.autoSyncOnLoad ?? true,
     autoWriteBackBD: saved?.autoWriteBackBD ?? true,
   };

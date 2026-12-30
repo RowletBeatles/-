@@ -1,4 +1,4 @@
-export const ROOT_OWNER_EMAIL = 'ls15086@stu.kcislk.ntpc.edu.tw';
+export const ROOT_OWNER_EMAIL = 'chuxunqiu@gmail.com';
 
 export type AdminRole = 'owner' | 'admin';
 

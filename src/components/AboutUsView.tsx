@@ -573,11 +573,11 @@ export function AboutUsView({
             </p>
           </div>
           <a
-            href="mailto:ls15086@stu.kcislk.ntpc.edu.tw"
+            href="mailto:chuxunqiu@gmail.com"
             className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-[#D6D2E4] bg-[#F8F7FA] px-4 py-2.5 font-mono text-xs font-semibold text-[#151C50] transition-colors hover:border-[#69056E] hover:bg-[#F6EDF7] hover:text-[#69056E]"
           >
             <Mail className="h-4 w-4 text-[#69056E]" />
-            <span>ls15086@stu.kcislk.ntpc.edu.tw</span>
+            <span>chuxunqiu@gmail.com</span>
           </a>
         </ScrollReveal>
       </div>

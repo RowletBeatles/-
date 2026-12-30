@@ -142,7 +142,6 @@ export async function fetchPublicCloudState(): Promise<PublicCloudStateSnapshot>
         notes: typeof d.notes === 'string' && d.notes.trim() ? d.notes : undefined,
         listedAt: typeof d.listedAt === 'string' ? d.listedAt : timestampToIso(d.updatedAt),
         updatedAt: timestampToIso(d.updatedAt),
-        isTestData: false,
         delist:
           d.manualDelisted || d.scheduledDelistAt || d.delistedAt || d.delistReason
             ? {
