@@ -204,7 +204,7 @@ export function AdminAccessPanel({ currentAdmin }: AdminAccessPanelProps) {
               <p className="mt-0.5 truncate text-xs text-[#575C74]">
                 {isGoogleAuth
                   ? `${currentAdmin.email} · ${tx('Google 帳號雲端名單驗證', 'Verified via Google Sign-In & Firestore')}`
-                  : tx('目前以備用管理員密碼登入', 'Signed in with backup passcode')}
+                  : tx('請透過授權的 Google 帳號登入驗證', 'Please sign in with an authorized Google account')}
               </p>
             </div>
           </div>
@@ -236,8 +236,8 @@ export function AdminAccessPanel({ currentAdmin }: AdminAccessPanelProps) {
               </p>
               <p>
                 {tx(
-                  `您目前使用備用管理員密碼登入。若要新增或移除其他老師的 Google 管理員權限、檢視驗證稽核紀錄，請登出後使用 Google 帳號（預設最高管理員：${ROOT_OWNER_EMAIL}）登入。`,
-                  `You are currently using the backup passcode. To authorize or revoke teacher Google accounts and inspect verification audit logs, sign out and sign in with Google (root owner: ${ROOT_OWNER_EMAIL}).`
+                  `請使用授權的 Google 帳號（預設最高管理員：${ROOT_OWNER_EMAIL}）登入，以管理其他老師的 Google 管理員權限與檢視驗證稽核紀錄。`,
+                  `Sign in with an authorized Google account (root owner: ${ROOT_OWNER_EMAIL}) to manage teacher administrator permissions and inspect verification audit logs.`
                 )}
               </p>
             </div>

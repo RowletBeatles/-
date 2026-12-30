@@ -6,7 +6,6 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
-  KeyRound,
   LogOut,
   RefreshCw,
   RotateCcw,
@@ -61,14 +60,9 @@ import {
   useMotionPreferences,
 } from './KcisMotion';
 import { OrcaMascotSvg } from './OrcaMascot';
-import {
-  AdminChangePasscodeModal,
-  type AdminAuthSession,
-} from './AdminAuthGate';
 import { AdminAccessPanel } from './AdminAccessPanel';
 import { AdminItemEditorPanel } from './AdminItemEditorPanel';
 import { AdminStatsReportPanel } from './AdminStatsReportPanel';
-import type { AdminCredentialMode } from '../utils/adminAuth';
 import type { VerifiedAdminIdentity } from '../utils/firebaseAdminLogic';
 import { translateMainCategory, translateSubCategory } from '../utils/i18n';
 
@@ -124,11 +118,9 @@ interface SheetsAndLogsModalProps {
   ) => void;
   onResetConnectionSettings: () => void;
   adminToken?: string;
-  adminCredentialMode?: AdminCredentialMode | 'firebase';
   currentAdmin?: VerifiedAdminIdentity | null;
   onAdminLogout?: () => void;
   onAdminUnauthorized?: () => void;
-  onAdminTokenRotated?: (next: AdminAuthSession) => void;
 }
 
 function triggerCsvDownload(filename: string, csvContent: string) {
@@ -178,11 +170,9 @@ export function SheetsAndLogsModal({
   onApplyImportedItems,
   onResetConnectionSettings,
   adminToken,
-  adminCredentialMode,
   currentAdmin,
   onAdminLogout,
   onAdminUnauthorized,
-  onAdminTokenRotated,
 }: SheetsAndLogsModalProps) {
   const { lang, tx } = useI18n();
   const { reducedMotion, toggleReducedMotion } = useMotionPreferences();
@@ -208,7 +198,6 @@ export function SheetsAndLogsModal({
   const [copiedScript, setCopiedScript] = useState(false);
   const [copiedTsv, setCopiedTsv] = useState(false);
   const [includeFormula, setIncludeFormula] = useState(true);
-  const [changePasscodeOpen, setChangePasscodeOpen] = useState(false);
 
   useEffect(() => {
     setCsvUrl(sheetsConfig.csvUrl);
@@ -1653,16 +1642,6 @@ export function SheetsAndLogsModal({
 
             <div className="flex shrink-0 items-center gap-2">
               <LanguageToggleButton />
-              {adminCredentialMode === 'claimed' && adminToken && onAdminTokenRotated && (
-                <button
-                  type="button"
-                  onClick={() => setChangePasscodeOpen(true)}
-                  className="hidden items-center gap-1 whitespace-nowrap rounded-lg border border-white/20 bg-white/10 px-2.5 py-1.5 text-xs font-medium text-white transition-colors hover:border-[#D4AF37]/70 hover:bg-white/15 sm:inline-flex"
-                >
-                  <KeyRound className="h-3.5 w-3.5 text-[#EAD17C]" />
-                  <span>{tx('變更密碼', 'Passcode')}</span>
-                </button>
-              )}
               {onAdminLogout && (
                 <button
                   type="button"
@@ -1686,16 +1665,6 @@ export function SheetsAndLogsModal({
           <div aria-hidden="true" className="kcis-gold-rule h-[2px] w-full" />
           <ScrollProgressBar />
         </div>
-
-        {adminToken && onAdminTokenRotated && (
-          <AdminChangePasscodeModal
-            open={changePasscodeOpen}
-            adminToken={adminToken}
-            currentAdmin={currentAdmin}
-            onClose={() => setChangePasscodeOpen(false)}
-            onTokenRotated={onAdminTokenRotated}
-          />
-        )}
 
         {/* Dedicated Full-Page Admin Workspace */}
         <main className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-5 px-4 py-6 sm:px-8 sm:py-8">

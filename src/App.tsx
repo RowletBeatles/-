@@ -1488,14 +1488,9 @@ function AppContent() {
           initialTab={adminInitialTab}
           onClose={() => switchViewMode('user')}
           adminToken={adminSession.token}
-          adminCredentialMode={adminSession.mode}
           currentAdmin={adminSession.admin}
           onAdminLogout={handleAdminLogout}
           onAdminUnauthorized={handleAdminUnauthorized}
-          onAdminTokenRotated={(next) => {
-            setAdminSession(next);
-            showToast(tx('已更新管理員密碼', 'Admin passcode updated'));
-          }}
           items={items}
           delistedCount={delistedItemCount}
           viewCount={viewCount}

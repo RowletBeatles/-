@@ -1,24 +1,16 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import {
   ArrowLeft,
-  CheckCircle2,
-  ChevronDown,
-  ChevronUp,
-  Eye,
-  EyeOff,
-  KeyRound,
   Lock,
   LogOut,
   ShieldAlert,
   ShieldCheck,
-  X,
 } from 'lucide-react';
 import { auth } from '../firebase';
 import { LanguageToggleButton, useI18n } from './I18nContext';
 import { KcisLogo1GoldenEmblem, KcisLogo3MinimalistSymbol } from './KcisLogos';
 import { OrcaMascotSvg } from './OrcaMascot';
-import type { AdminCredentialMode } from '../utils/adminAuth';
 import type { VerifiedAdminIdentity } from '../utils/firebaseAdminLogic';
 import {
   signInWithGooglePopup,
@@ -29,7 +21,7 @@ import {
 export interface AdminAuthSession {
   token: string;
   expiresAt: number;
-  mode: AdminCredentialMode | 'firebase';
+  mode: 'firebase';
   admin: VerifiedAdminIdentity;
 }
 
@@ -66,9 +58,6 @@ export function AdminAuthGate({
   onReturnToUser,
 }: AdminAuthGateProps) {
   const { tx } = useI18n();
-  const [loadingStatus, setLoadingStatus] = useState(true);
-  const [credentialMode, setCredentialMode] =
-    useState<AdminCredentialMode>('setup-required');
   const [googleBusy, setGoogleBusy] = useState(false);
   const [unauthorizedAccount, setUnauthorizedAccount] = useState<{
     email: string;
@@ -76,35 +65,7 @@ export function AdminAuthGate({
     reason: 'UNVERIFIED_EMAIL' | 'NOT_ALLOWLISTED';
   } | null>(null);
   const [signedInUser, setSignedInUser] = useState<User | null>(null);
-
-  // Secondary backup passcode fallback state
-  const [showPasscodeSection, setShowPasscodeSection] = useState(false);
-  const [passcode, setPasscode] = useState('');
-  const [confirmPasscode, setConfirmPasscode] = useState('');
-  const [showPasscode, setShowPasscode] = useState(false);
-  const [submittingPasscode, setSubmittingPasscode] = useState(false);
   const [errorBanner, setErrorBanner] = useState<{ zh: string; en: string } | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    fetch('/api/admin/auth/status', { cache: 'no-store' })
-      .then((res) => res.json())
-      .then((data: { ok?: boolean; mode?: AdminCredentialMode }) => {
-        if (cancelled) return;
-        if (data?.mode === 'env' || data?.mode === 'claimed' || data?.mode === 'setup-required') {
-          setCredentialMode(data.mode);
-        }
-      })
-      .catch(() => {
-        // Non-blocking status probe
-      })
-      .finally(() => {
-        if (!cancelled) setLoadingStatus(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
 
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (user) => {
@@ -226,115 +187,6 @@ export function AdminAuthGate({
     await handleGoogleSignIn();
   };
 
-  const handlePasscodeSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setErrorBanner(null);
-
-    const trimmed = passcode.trim();
-    if (!trimmed) {
-      setErrorBanner({
-        zh: '請輸入備用管理員密碼。',
-        en: 'Please enter the backup administrator passcode.',
-      });
-      return;
-    }
-
-    if (credentialMode === 'setup-required') {
-      if (trimmed.length < 6) {
-        setErrorBanner({
-          zh: '管理員密碼長度至少需 6 個字元。',
-          en: 'Administrator passcode must be at least 6 characters.',
-        });
-        return;
-      }
-      if (confirmPasscode.trim() !== trimmed) {
-        setErrorBanner({
-          zh: '兩次輸入的密碼不一致，請重新確認。',
-          en: 'Passcodes do not match. Please re-enter to confirm.',
-        });
-        return;
-      }
-    }
-
-    setSubmittingPasscode(true);
-    try {
-      const endpoint =
-        credentialMode === 'setup-required'
-          ? '/api/admin/auth/setup'
-          : '/api/admin/auth/login';
-      const body =
-        credentialMode === 'setup-required'
-          ? { passcode: trimmed, confirmPasscode: confirmPasscode.trim() }
-          : { passcode: trimmed };
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        expiresAt?: number;
-        mode?: AdminCredentialMode;
-        code?: string;
-        error?: string;
-        remainingAttempts?: number;
-        retryAfterSeconds?: number;
-      };
-
-      if (data.mode && data.mode !== credentialMode) {
-        setCredentialMode(data.mode);
-      }
-
-      if (!res.ok || !data.ok || !data.token) {
-        if (data.code === 'RATE_LIMITED') {
-          const mins = Math.max(1, Math.ceil((data.retryAfterSeconds ?? 60) / 60));
-          setErrorBanner({
-            zh: data.error || `驗證失敗次數過多，請於 ${mins} 分鐘後再試。`,
-            en: `Too many failed attempts. Please try again in ${mins} minute(s).`,
-          });
-        } else if (data.code === 'INVALID_CREDENTIALS') {
-          setErrorBanner({
-            zh: data.error || '管理員密碼不正確，請重新輸入。',
-            en:
-              typeof data.remainingAttempts === 'number' && data.remainingAttempts > 0
-                ? `Incorrect administrator passcode (${data.remainingAttempts} attempt(s) remaining).`
-                : 'Incorrect administrator passcode. Access temporarily locked.',
-          });
-        } else {
-          setErrorBanner({
-            zh: data.error || '管理員身份驗證失敗，請再試一次。',
-            en: 'Verification failed. Please check your passcode and try again.',
-          });
-        }
-        return;
-      }
-
-      setPasscode('');
-      setConfirmPasscode('');
-      onAuthenticated({
-        token: data.token,
-        expiresAt: data.expiresAt ?? Date.now() + 4 * 60 * 60 * 1000,
-        mode: data.mode ?? (credentialMode === 'setup-required' ? 'claimed' : credentialMode),
-        admin: {
-          uid: 'passcode-admin',
-          email: 'passcode@local',
-          displayName: tx('備用密碼管理員', 'Passcode Admin'),
-          role: 'admin',
-          authProvider: 'passcode',
-        },
-      });
-    } catch {
-      setErrorBanner({
-        zh: '網路連線異常，無法完成身份驗證。',
-        en: 'Network error while verifying administrator credentials.',
-      });
-    } finally {
-      setSubmittingPasscode(false);
-    }
-  };
-
   return (
     <div className="kcis-page-canvas flex min-h-screen flex-col text-[#202331]">
       {/* KCIS Deep Navy Admin Verification Header */}
@@ -395,7 +247,7 @@ export function AdminAuthGate({
             </h1>
             <p className="mt-1.5 text-xs leading-relaxed text-[#E3E5F2]">
               {tx(
-                '請以授權的 Google 帳號登入核對名單，通過驗證後即可進入後台管理試算表連動、下架與預約紀錄。',
+                '請以授權的 Google 帳號登入核對名單，通過驗證後即可進入後台管理試算表連動、失物命名、下架與預約紀錄。',
                 'Sign in with an authorized Google account to verify your identity against the school admin allowlist.'
               )}
             </p>
@@ -423,7 +275,7 @@ export function AdminAuthGate({
                     <p className="text-xs leading-relaxed text-[#6E2140]">
                       {unauthorizedAccount.reason === 'UNVERIFIED_EMAIL'
                         ? tx(
-                            '請先驗證您的 Google 信箱，或改用已通過驗證的學校／個人管理員帳號。',
+                            '請先驗證您的 Google 信箱，或改用已通過驗證的管理員帳號。',
                             'Please verify your Google email address or sign in with a verified administrator account.'
                           )
                         : tx(
@@ -491,8 +343,8 @@ export function AdminAuthGate({
 
                 <div className="rounded-xl border border-[#E6E2F0] bg-[#F8F7FA] px-3.5 py-2.5 text-[11px] leading-relaxed text-[#575C74]">
                   {tx(
-                    '系統會將您的 Google 驗證憑證與雲端資料庫「管理員名單」交叉比對，確保僅授權老師可進行試算表寫回、下架與預約通知管理。',
-                    'Your Google identity token is verified both against the cloud Firestore admin allowlist and the server before unlocking administrative actions.'
+                    '本後台已關閉備用密碼登入，僅限授權名單內的 Google 帳號透過雲端與伺服器雙重驗證後進入。',
+                    'Backup passcode login is disabled. Only authorized Google accounts verified against the cloud allowlist and server may access this portal.'
                   )}
                 </div>
               </div>
@@ -504,114 +356,6 @@ export function AdminAuthGate({
                 className="rounded-lg border border-[#F2C6D6] bg-[#FDF2F6] px-3 py-2 text-xs font-medium text-[#800D40]"
               >
                 {tx(errorBanner.zh, errorBanner.en)}
-              </div>
-            )}
-
-            {/* Collapsible Secondary Backup Passcode Option */}
-            {!loadingStatus && (
-              <div className="border-t border-[#EFEBF7] pt-3">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowPasscodeSection((v) => !v);
-                    setErrorBanner(null);
-                  }}
-                  aria-expanded={showPasscodeSection}
-                  className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-xs font-semibold text-[#575C74] transition-colors hover:bg-[#F8F7FA] hover:text-[#151C50]"
-                >
-                  <span className="inline-flex items-center gap-1.5">
-                    <KeyRound className="h-3.5 w-3.5 text-[#69056E]" />
-                    <span>
-                      {tx('或改用備用管理員密碼登入', 'Or sign in with backup passcode')}
-                    </span>
-                  </span>
-                  {showPasscodeSection ? (
-                    <ChevronUp className="h-4 w-4" />
-                  ) : (
-                    <ChevronDown className="h-4 w-4" />
-                  )}
-                </button>
-
-                {showPasscodeSection && (
-                  <form onSubmit={handlePasscodeSubmit} className="mt-3 space-y-3">
-                    <div>
-                      <label
-                        htmlFor="admin-passcode-input"
-                        className="mb-1 block text-xs font-semibold text-[#151C50]"
-                      >
-                        {credentialMode === 'setup-required'
-                          ? tx('設定備用管理員密碼（至少 6 碼）', 'Create Backup Passcode (min. 6 chars)')
-                          : tx('備用管理員密碼', 'Backup Admin Passcode')}
-                      </label>
-                      <div className="relative">
-                        <input
-                          id="admin-passcode-input"
-                          type={showPasscode ? 'text' : 'password'}
-                          autoComplete={
-                            credentialMode === 'setup-required'
-                              ? 'new-password'
-                              : 'current-password'
-                          }
-                          value={passcode}
-                          onChange={(e) => setPasscode(e.target.value)}
-                          placeholder={tx('請輸入管理員密碼', 'Enter administrator passcode')}
-                          className="h-10 w-full rounded-lg border border-[#D6D2E4] bg-white pl-3 pr-10 text-sm text-[#202331] placeholder-[#868BA3] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPasscode((v) => !v)}
-                          aria-label={
-                            showPasscode
-                              ? tx('隱藏密碼', 'Hide passcode')
-                              : tx('顯示密碼', 'Show passcode')
-                          }
-                          className="absolute right-2 top-1/2 -translate-y-1/2 rounded-md p-1.5 text-[#575C74] hover:bg-[#F4F3F8]"
-                        >
-                          {showPasscode ? (
-                            <EyeOff className="h-4 w-4" />
-                          ) : (
-                            <Eye className="h-4 w-4" />
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    {credentialMode === 'setup-required' && (
-                      <div>
-                        <label
-                          htmlFor="admin-passcode-confirm"
-                          className="mb-1 block text-xs font-semibold text-[#151C50]"
-                        >
-                          {tx('再次確認密碼', 'Confirm Passcode')}
-                        </label>
-                        <input
-                          id="admin-passcode-confirm"
-                          type={showPasscode ? 'text' : 'password'}
-                          autoComplete="new-password"
-                          value={confirmPasscode}
-                          onChange={(e) => setConfirmPasscode(e.target.value)}
-                          placeholder={tx('請再次輸入相同密碼', 'Re-enter passcode to confirm')}
-                          className="h-10 w-full rounded-lg border border-[#D6D2E4] bg-white px-3 text-sm text-[#202331] placeholder-[#868BA3] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
-                        />
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={submittingPasscode}
-                      className="flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#69056E] px-4 text-xs font-semibold text-white transition-colors hover:bg-[#4E0352] disabled:opacity-50"
-                    >
-                      <ShieldCheck className="h-4 w-4" />
-                      <span>
-                        {submittingPasscode
-                          ? tx('驗證中…', 'Verifying…')
-                          : credentialMode === 'setup-required'
-                            ? tx('設定備用密碼並進入後台', 'Create Passcode & Unlock')
-                            : tx('以備用密碼進入後台', 'Unlock with Passcode')}
-                      </span>
-                    </button>
-                  </form>
-                )}
               </div>
             )}
           </div>
@@ -637,215 +381,6 @@ export function AdminAuthGate({
           </button>
         </div>
       </footer>
-    </div>
-  );
-}
-
-interface AdminChangePasscodeModalProps {
-  open: boolean;
-  adminToken: string;
-  currentAdmin?: VerifiedAdminIdentity | null;
-  onClose: () => void;
-  onTokenRotated: (next: AdminAuthSession) => void;
-}
-
-export function AdminChangePasscodeModal({
-  open,
-  adminToken,
-  currentAdmin,
-  onClose,
-  onTokenRotated,
-}: AdminChangePasscodeModalProps) {
-  const { tx } = useI18n();
-  const [currentPasscode, setCurrentPasscode] = useState('');
-  const [newPasscode, setNewPasscode] = useState('');
-  const [confirmPasscode, setConfirmPasscode] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState(false);
-
-  if (!open) return null;
-
-  const handleSubmit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
-    if (!currentPasscode.trim() || newPasscode.trim().length < 6) {
-      setError(
-        tx(
-          '請輸入目前密碼，並設定至少 6 個字元的新密碼。',
-          'Enter your current passcode and a new passcode of at least 6 characters.'
-        )
-      );
-      return;
-    }
-    if (newPasscode.trim() !== confirmPasscode.trim()) {
-      setError(tx('兩次輸入的新密碼不一致。', 'New passcodes do not match.'));
-      return;
-    }
-
-    setSubmitting(true);
-    try {
-      const res = await fetch('/api/admin/auth/change-passcode', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${adminToken}`,
-        },
-        body: JSON.stringify({
-          currentPasscode: currentPasscode.trim(),
-          newPasscode: newPasscode.trim(),
-          confirmPasscode: confirmPasscode.trim(),
-        }),
-      });
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        expiresAt?: number;
-        mode?: AdminCredentialMode;
-        error?: string;
-      };
-      if (!res.ok || !data.ok || !data.token) {
-        setError(data.error || tx('變更密碼失敗。', 'Failed to update passcode.'));
-        return;
-      }
-      onTokenRotated({
-        token: data.token,
-        expiresAt: data.expiresAt ?? Date.now() + 4 * 60 * 60 * 1000,
-        mode: data.mode ?? 'claimed',
-        admin: currentAdmin ?? {
-          uid: 'passcode-admin',
-          email: 'passcode@local',
-          displayName: tx('備用密碼管理員', 'Passcode Admin'),
-          role: 'admin',
-          authProvider: 'passcode',
-        },
-      });
-      setSuccess(true);
-      setCurrentPasscode('');
-      setNewPasscode('');
-      setConfirmPasscode('');
-      setTimeout(() => {
-        setSuccess(false);
-        onClose();
-      }, 900);
-    } catch {
-      setError(tx('連線失敗，請稍後再試。', 'Connection failed. Please try again.'));
-    } finally {
-      setSubmitting(false);
-    }
-  };
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-[#151C50]/55 p-4 backdrop-blur-[2px]"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="change-passcode-title"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-sm overflow-hidden rounded-2xl border border-[#D6D1E4] bg-white shadow-xl">
-        <div className="kcis-navy-bar flex items-center justify-between px-5 py-3.5 text-white">
-          <div className="flex items-center gap-2">
-            <KeyRound className="h-4 w-4 text-[#EAD17C]" />
-            <h2 id="change-passcode-title" className="font-display text-sm font-bold">
-              {tx('變更備用管理員密碼', 'Change Backup Passcode')}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label={tx('關閉', 'Close')}
-            className="rounded-md p-1 text-white/80 hover:bg-white/15 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
-
-        <form onSubmit={handleSubmit} className="space-y-3.5 p-5">
-          <div>
-            <label
-              htmlFor="current-admin-pass"
-              className="mb-1 block text-xs font-semibold text-[#151C50]"
-            >
-              {tx('目前密碼', 'Current Passcode')}
-            </label>
-            <input
-              id="current-admin-pass"
-              type="password"
-              value={currentPasscode}
-              onChange={(e) => setCurrentPasscode(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[#D6D2E4] px-3 text-sm focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="new-admin-pass"
-              className="mb-1 block text-xs font-semibold text-[#151C50]"
-            >
-              {tx('新密碼（至少 6 碼）', 'New Passcode (min. 6 chars)')}
-            </label>
-            <input
-              id="new-admin-pass"
-              type="password"
-              value={newPasscode}
-              onChange={(e) => setNewPasscode(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[#D6D2E4] px-3 text-sm focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
-            />
-          </div>
-          <div>
-            <label
-              htmlFor="confirm-new-admin-pass"
-              className="mb-1 block text-xs font-semibold text-[#151C50]"
-            >
-              {tx('確認新密碼', 'Confirm New Passcode')}
-            </label>
-            <input
-              id="confirm-new-admin-pass"
-              type="password"
-              value={confirmPasscode}
-              onChange={(e) => setConfirmPasscode(e.target.value)}
-              className="h-10 w-full rounded-lg border border-[#D6D2E4] px-3 text-sm focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
-            />
-          </div>
-
-          {error && (
-            <div
-              role="alert"
-              className="rounded-lg border border-[#F2C6D6] bg-[#FDF2F6] px-3 py-2 text-xs text-[#800D40]"
-            >
-              {error}
-            </div>
-          )}
-          {success && (
-            <div
-              role="status"
-              className="flex items-center gap-1.5 rounded-lg border border-[#B2D9DA] bg-[#E6F4F4] px-3 py-2 text-xs font-semibold text-[#00666A]"
-            >
-              <CheckCircle2 className="h-4 w-4" />
-              <span>{tx('管理員密碼已更新', 'Passcode updated')}</span>
-            </div>
-          )}
-
-          <div className="flex justify-end gap-2 pt-1">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-lg border border-[#D6D1E4] px-3.5 py-2 text-xs font-semibold text-[#575C74] hover:bg-[#F8F7FA]"
-            >
-              {tx('取消', 'Cancel')}
-            </button>
-            <button
-              type="submit"
-              disabled={submitting}
-              className="rounded-lg bg-[#69056E] px-4 py-2 text-xs font-semibold text-white hover:bg-[#4E0352] disabled:opacity-50"
-            >
-              {submitting ? tx('更新中…', 'Updating…') : tx('儲存新密碼', 'Save Passcode')}
-            </button>
-          </div>
-        </form>
-      </div>
     </div>
   );
 }
