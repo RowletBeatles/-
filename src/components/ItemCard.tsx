@@ -5,6 +5,7 @@ import {
   translateMainCategory,
   translateSubCategory,
 } from '../utils/i18n';
+import { resolveItemDisplayName } from '../utils/lostFoundLogic';
 import { useI18n } from './I18nContext';
 import { ItemIllustration } from './ItemIllustration';
 
@@ -61,7 +62,7 @@ export function ItemCard({
   const isDelisted = Boolean(delistStatus?.delisted);
   const isValuable = item.mainCategoryCode === 1 || item.mainCategory === '貴重物品';
   const accentGradient = getCategoryAccentBar(item.mainCategoryCode);
-  const displayName = formatLocalizedItemName(item.name, lang);
+  const displayName = formatLocalizedItemName(resolveItemDisplayName(item), lang);
   const displayMain = translateMainCategory(item.mainCategory, lang);
   const displaySub = translateSubCategory(item.subCategory, lang);
 

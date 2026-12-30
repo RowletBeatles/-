@@ -131,10 +131,32 @@ export function translatePickupSlot(slot: PickupSlot, lang: Language): string {
   return PICKUP_SLOT_EN[slot] ?? slot;
 }
 
+const SUB_CATEGORY_CLEAN_EN: Record<string, string> = (() => {
+  const map: Record<string, string> = {};
+  for (const [zhFull, enFull] of Object.entries(SUB_CATEGORY_EN)) {
+    const cleanZh = zhFull
+      .replace(/^[（(]\s*[一二三四五六七八九十百零\d]+\s*[）)]\s*/u, '')
+      .trim();
+    const cleanEn = enFull.replace(/^\(\d+\)\s*/, '').trim();
+    if (cleanZh && cleanEn && cleanZh !== '其他' && !(cleanZh in map)) {
+      map[cleanZh] = cleanEn;
+    }
+  }
+  return map;
+})();
+
 export function formatLocalizedItemName(name: string, lang: Language): string {
   if (lang === 'zh') return name;
-  const autoMatch = /^失物\s*(\d+)$/.exec(name.trim());
+  const trimmed = name.trim();
+  const autoMatch = /^(?:失物|物品)\s*(\d+)$/.exec(trimmed);
   if (autoMatch) return `Lost Item ${autoMatch[1]}`;
+  if (SUB_CATEGORY_CLEAN_EN[trimmed]) {
+    return SUB_CATEGORY_CLEAN_EN[trimmed];
+  }
+  const otherMatch = /^(.+?)（其他）$/.exec(trimmed);
+  if (otherMatch && MAIN_CATEGORY_EN[otherMatch[1]]) {
+    return `${MAIN_CATEGORY_EN[otherMatch[1]]} (Other)`;
+  }
   return name;
 }
 

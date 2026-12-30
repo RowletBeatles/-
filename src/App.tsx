@@ -8,7 +8,6 @@ import { RotateCcw, Search, Shield } from 'lucide-react';
 import { AboutUsView } from './components/AboutUsView';
 import { AiOfficeSidebar } from './components/AiOfficeSidebar';
 import { AdminAuthGate, type AdminAuthSession } from './components/AdminAuthGate';
-import { signOutFirebaseAdmin } from './utils/firebaseAdminService';
 import { I18nProvider, LanguageToggleButton, useI18n } from './components/I18nContext';
 import { ItemCard } from './components/ItemCard';
 import { ItemDetailModal } from './components/ItemDetailModal';
@@ -79,6 +78,7 @@ import {
   normalizeItemIdKey,
   parseGoogleSheetCsv,
   parseTabularRows,
+  resolveItemDisplayName,
   sanitizeLostItemName,
 } from './utils/lostFoundLogic';
 import {
@@ -143,7 +143,10 @@ function AppContent() {
   const heroSectionRef = useRef<HTMLElement | null>(null);
 
   const [items, setItems] = useState<LostItem[]>(() =>
-    readStorage<LostItem[]>(STORAGE_KEYS.items, [])
+    readStorage<LostItem[]>(STORAGE_KEYS.items, []).map((it) => ({
+      ...it,
+      name: resolveItemDisplayName(it),
+    }))
   );
   const [searchLogs, setSearchLogs] = useState<SearchLogEntry[]>(() =>
     readStorage<SearchLogEntry[]>(STORAGE_KEYS.searchLogs, [])
@@ -1433,7 +1436,6 @@ function AppContent() {
   const handleAdminLogout = () => {
     const activeToken = adminSession?.token;
     setAdminSession(null);
-    void signOutFirebaseAdmin();
     if (activeToken) {
       fetch('/api/admin/auth/logout', {
         method: 'POST',
@@ -1442,20 +1444,20 @@ function AppContent() {
         // Best-effort server revocation
       });
     }
-    showToast(tx('已登出管理員介面', 'Signed out of Admin Portal'));
+    showToast(tx('已登出管理員鑰匙金庫', 'Signed out of Admin Key Vault'));
   };
 
   const handleAdminUnauthorized = () => {
     setAdminSession(null);
     showToast(
       tx(
-        '管理員工作階段已逾時，請重新驗證身份',
-        'Admin session expired — please verify again'
+        '管理員工作階段已逾時，請重新輸入鑰匙金庫密碼',
+        'Admin session expired — please enter Key Vault passcode again'
       )
     );
   };
 
-  // Dedicated Full-Page Administrator Interface (protected by server-verified identity gate)
+  // Dedicated Full-Page Administrator Interface (protected by server-verified Key Vault passcode)
   if (viewMode === 'admin') {
     if (!adminSession || Date.now() >= adminSession.expiresAt) {
       return (
@@ -1463,7 +1465,7 @@ function AppContent() {
           <AdminAuthGate
             onAuthenticated={(session) => {
               setAdminSession(session);
-              showToast(tx('已確認管理員身份', 'Administrator verified'));
+              showToast(tx('已通過鑰匙金庫驗證', 'Key Vault unlocked'));
             }}
             onReturnToUser={() => switchViewMode('user')}
           />
@@ -1488,7 +1490,16 @@ function AppContent() {
           initialTab={adminInitialTab}
           onClose={() => switchViewMode('user')}
           adminToken={adminSession.token}
-          currentAdmin={adminSession.admin}
+          adminCredentialMode={adminSession.mode}
+          adminExpiresAt={adminSession.expiresAt}
+          onAdminTokenRotated={(nextToken, nextExpiresAt) => {
+            setAdminSession((prev) =>
+              prev
+                ? { ...prev, token: nextToken, expiresAt: nextExpiresAt }
+                : { token: nextToken, expiresAt: nextExpiresAt, mode: 'claimed' }
+            );
+            showToast(tx('已更新鑰匙金庫密碼並換發安全憑證', 'Key Vault passcode updated'));
+          }}
           onAdminLogout={handleAdminLogout}
           onAdminUnauthorized={handleAdminUnauthorized}
           items={items}
@@ -2239,6 +2250,8 @@ function AppContent() {
           selectedItem ? reservationsByItemId.get(selectedItem.id) ?? [] : []
         }
         onReservationCreated={handleReservationCreated}
+        canRename={Boolean(adminSession && Date.now() < adminSession.expiresAt)}
+        onRenameItem={handleRenameCatalogItem}
       />
 
       {toastMessage && (

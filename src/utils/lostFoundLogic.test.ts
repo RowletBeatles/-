@@ -14,6 +14,7 @@ import {
   buildGoogleCalendarLink,
   buildRenameItemPayload,
   buildReservationWritebackPayload,
+  deriveDefaultItemName,
   deriveStudentCampusEmail,
   exportItemsToExcelCsv,
   exportItemsToTsv,
@@ -25,6 +26,7 @@ import {
   getMaxReservationDate,
   getMinReservationDate,
   getRowsPendingBDWriteback,
+  isGenericPlaceholderItemName,
   isPublicWritebackImageUrl,
   isValidStudentId,
   isWeekendDate,
@@ -38,6 +40,7 @@ import {
   parseTabularRows,
   parseUnavailableDateExpression,
   parseUnavailableSheetRows,
+  resolveItemDisplayName,
   sanitizeLostItemName,
   validateReservationInput,
 } from './lostFoundLogic';
@@ -1367,4 +1370,81 @@ test('item naming sanitization, rename write-back payload, and Column F parsing 
   );
   assert.equal(parsedWithColF.mode, 'items');
   assert.equal(parsedWithColF.items[0].name, '象印白色保溫瓶');
+});
+
+test('default item names derive from subcategory labels (e.g. 學生證) and upgrade legacy placeholders', () => {
+  assert.equal(isGenericPlaceholderItemName('失物 1'), true);
+  assert.equal(isGenericPlaceholderItemName('物品一'), true);
+  assert.equal(isGenericPlaceholderItemName('失物 1-1-1'), true);
+  assert.equal(isGenericPlaceholderItemName('#1-1-1'), true);
+  assert.equal(isGenericPlaceholderItemName('學生證'), false);
+  assert.equal(isGenericPlaceholderItemName('象印白色保溫瓶'), false);
+
+  assert.equal(deriveDefaultItemName('貴重物品', '（一）學生證', '#1-1-1'), '學生證');
+  assert.equal(deriveDefaultItemName('日常用品', '（一）水壺', '#2-1-2'), '水壺');
+  assert.equal(deriveDefaultItemName('貴重物品', '（五）其他', '#1-5-1'), '貴重物品（其他）');
+
+  const parsedNoColF = parseTabularRows(
+    [
+      ['編號', '總分類', '細項分類', '個體', '圖片'],
+      ['#1-1-1', '', '', '', ''],
+      ['#2-1-2', '', '', '', ''],
+      ['#1-5-1', '', '', '', ''],
+    ],
+    {},
+    0,
+    undefined,
+    true
+  );
+  assert.equal(parsedNoColF.mode, 'items');
+  assert.equal(parsedNoColF.items[0].name, '學生證');
+  assert.equal(parsedNoColF.items[1].name, '水壺');
+  assert.equal(parsedNoColF.items[2].name, '貴重物品（其他）');
+
+  assert.equal(
+    resolveItemDisplayName({
+      id: '#1-1-1',
+      name: '物品一',
+      mainCategory: '貴重物品',
+      subCategory: '（一）學生證',
+    }),
+    '學生證'
+  );
+  assert.equal(
+    resolveItemDisplayName({
+      id: '#1-1-1',
+      name: '高一藍繩學生證',
+      mainCategory: '貴重物品',
+      subCategory: '（一）學生證',
+    }),
+    '高一藍繩學生證'
+  );
+
+  // Merging upgrades legacy placeholder `失物 1` to `學生證`, while preserving custom admin names
+  const mergedUpgrade = mergeLostItems(
+    [
+      {
+        id: '#1-1-1',
+        name: '失物 1',
+        mainCategoryCode: 1,
+        subCategoryCode: 1,
+        itemSeq: 1,
+        mainCategory: '貴重物品',
+        subCategory: '（一）學生證',
+      },
+      {
+        id: '#2-1-2',
+        name: '象印白色保溫瓶',
+        mainCategoryCode: 2,
+        subCategoryCode: 1,
+        itemSeq: 2,
+        mainCategory: '日常用品',
+        subCategory: '（一）水壺',
+      },
+    ],
+    parsedNoColF.items,
+    'sync'
+  );
+  assert.equal(mergedUpgrade.items.find((x) => x.id === '#1-1-1')?.name, '學生證');
+  assert.equal(mergedUpgrade.items.find((x) => x.id === '#2-1-2')?.name, '象印白色保溫瓶');
 });

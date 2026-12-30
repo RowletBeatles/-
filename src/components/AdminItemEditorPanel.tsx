@@ -14,7 +14,11 @@ import {
 import { CATEGORY_DEFINITIONS, decodeItemCode } from '../data/categories';
 import type { LostItem } from '../types';
 import { suggestNextItemCode } from '../utils/analyticsLogic';
-import { sanitizeLostItemName } from '../utils/lostFoundLogic';
+import {
+  deriveDefaultItemName,
+  resolveItemDisplayName,
+  sanitizeLostItemName,
+} from '../utils/lostFoundLogic';
 import { translateMainCategory, translateSubCategory } from '../utils/i18n';
 import { useI18n } from './I18nContext';
 
@@ -121,6 +125,23 @@ export function AdminItemEditorPanel({
     [items, mainCode, subCode]
   );
 
+  const selectedSubDef = useMemo(
+    () =>
+      selectedMainDef.subCategories.find((s) => s.code === subCode) ??
+      selectedMainDef.subCategories[0],
+    [selectedMainDef, subCode]
+  );
+
+  const defaultSuggestedName = useMemo(
+    () =>
+      deriveDefaultItemName(
+        selectedMainDef.mainCategory,
+        selectedSubDef?.label || '',
+        suggested.code
+      ),
+    [selectedMainDef.mainCategory, selectedSubDef?.label, suggested.code]
+  );
+
   const effectiveCode = editingId || (customCode.trim() || suggested.code);
 
   const resetForm = () => {
@@ -192,8 +213,8 @@ export function AdminItemEditorPanel({
       id: decoded.normalizedId,
       name:
         sanitizeLostItemName(itemName) ||
-        existing?.name ||
-        `失物 ${decoded.normalizedId.replace(/^#/, '')}`,
+        (existing ? resolveItemDisplayName(existing) : '') ||
+        deriveDefaultItemName(decoded.mainCategory, decoded.subCategory, decoded.normalizedId),
       mainCategoryCode: decoded.mainCategoryCode,
       subCategoryCode: decoded.subCategoryCode,
       itemSeq: decoded.itemSeq,
@@ -238,7 +259,7 @@ export function AdminItemEditorPanel({
 
   const startInlineRename = (item: LostItem) => {
     setRenamingId(item.id);
-    setRenameDraft(item.name || '');
+    setRenameDraft(resolveItemDisplayName(item));
     setRenameFeedback(null);
   };
 
@@ -432,7 +453,10 @@ export function AdminItemEditorPanel({
               maxLength={80}
               value={itemName}
               onChange={(e) => setItemName(e.target.value)}
-              placeholder={tx('例如：深藍色保溫水壺、白色耳機充電盒', 'e.g. Navy Insulated Bottle')}
+              placeholder={tx(
+                `預設：${defaultSuggestedName}（可自由修改，例如：高一藍繩${defaultSuggestedName}）`,
+                `Default: ${defaultSuggestedName} (or enter a custom name)`
+              )}
               className="h-10 w-full rounded-lg border border-[#D6D1E4] bg-white px-3 text-sm text-[#202331] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
             />
           </div>
@@ -652,7 +676,7 @@ export function AdminItemEditorPanel({
                         <p className="truncate font-mono text-xs font-bold text-[#00868B]">
                           {it.id}{' '}
                           <span className="font-sans font-semibold text-[#151C50]">
-                            {it.name}
+                            {resolveItemDisplayName(it)}
                           </span>
                         </p>
                         <p className="truncate text-[11px] text-[#575C74]">
@@ -702,47 +726,64 @@ export function AdminItemEditorPanel({
                   </div>
 
                   {isRenamingThis && (
-                    <div className="flex items-center gap-1.5 border-t border-[#E2D2E8] pt-2">
-                      <input
-                        type="text"
-                        maxLength={80}
-                        autoFocus
-                        value={renameDraft}
-                        disabled={renamingBusy}
-                        onChange={(e) => setRenameDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') {
-                            e.preventDefault();
-                            void submitInlineRename(it);
-                          } else if (e.key === 'Escape') {
-                            e.preventDefault();
-                            cancelInlineRename();
+                    <div className="space-y-1.5 border-t border-[#E2D2E8] pt-2">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          maxLength={80}
+                          autoFocus
+                          value={renameDraft}
+                          disabled={renamingBusy}
+                          onChange={(e) => setRenameDraft(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              void submitInlineRename(it);
+                            } else if (e.key === 'Escape') {
+                              e.preventDefault();
+                              cancelInlineRename();
+                            }
+                          }}
+                          placeholder={tx(
+                            `輸入失物名稱，例如：${deriveDefaultItemName(it.mainCategory, it.subCategory, it.id)}`,
+                            'Enter item name (auto-writes to Google Sheets)'
+                          )}
+                          className="h-8 flex-1 rounded-lg border border-[#C9B7D4] bg-white px-2.5 text-xs text-[#202331] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
+                        />
+                        <button
+                          type="button"
+                          disabled={renamingBusy}
+                          onClick={() => void submitInlineRename(it)}
+                          className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#69056E] px-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#4E0352] disabled:opacity-50"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                          <span>{renamingBusy ? tx('回寫中…', 'Saving…') : tx('儲存', 'Save')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={renamingBusy}
+                          onClick={cancelInlineRename}
+                          aria-label={tx('取消命名', 'Cancel rename')}
+                          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6D1E4] bg-white text-[#575C74] transition-colors hover:bg-[#F8F7FA]"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#575C74]">
+                        <span>{tx('快速套用：', 'Quick fill:')}</span>
+                        <button
+                          type="button"
+                          disabled={renamingBusy}
+                          onClick={() =>
+                            setRenameDraft(
+                              deriveDefaultItemName(it.mainCategory, it.subCategory, it.id)
+                            )
                           }
-                        }}
-                        placeholder={tx(
-                          '輸入失物名稱（自動回寫至 Google Sheets）',
-                          'Enter item name (auto-writes to Google Sheets)'
-                        )}
-                        className="h-8 flex-1 rounded-lg border border-[#C9B7D4] bg-white px-2.5 text-xs text-[#202331] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
-                      />
-                      <button
-                        type="button"
-                        disabled={renamingBusy}
-                        onClick={() => void submitInlineRename(it)}
-                        className="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg bg-[#69056E] px-2.5 text-xs font-semibold text-white transition-colors hover:bg-[#4E0352] disabled:opacity-50"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        <span>{renamingBusy ? tx('回寫中…', 'Saving…') : tx('儲存', 'Save')}</span>
-                      </button>
-                      <button
-                        type="button"
-                        disabled={renamingBusy}
-                        onClick={cancelInlineRename}
-                        aria-label={tx('取消命名', 'Cancel rename')}
-                        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-[#D6D1E4] bg-white text-[#575C74] transition-colors hover:bg-[#F8F7FA]"
-                      >
-                        <X className="h-3.5 w-3.5" />
-                      </button>
+                          className="rounded-md border border-[#D6D1E4] bg-white px-2 py-0.5 font-medium text-[#151C50] transition-colors hover:border-[#00868B] hover:text-[#00868B]"
+                        >
+                          {deriveDefaultItemName(it.mainCategory, it.subCategory, it.id)}
+                        </button>
+                      </div>
                     </div>
                   )}
                 </div>

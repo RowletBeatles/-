@@ -558,9 +558,15 @@ export function parseTabularRows(
       });
     }
 
+    const cleanRowName = sanitizeLostItemName(rowName);
+    const resolvedDisplayName =
+      cleanRowName && !isGenericPlaceholderItemName(cleanRowName)
+        ? cleanRowName
+        : deriveDefaultItemName(resolvedMain, resolvedSub, normalizedId);
+
     items.push({
       id: normalizedId,
-      name: rowName || `失物 ${existingItemsCount + items.length + 1}`,
+      name: resolvedDisplayName,
       mainCategoryCode: decoded?.mainCategoryCode ?? 0,
       subCategoryCode: decoded?.subCategoryCode ?? 0,
       itemSeq: resolvedSeq,
@@ -600,6 +606,74 @@ export function getRowsPendingBDWriteback(
 export function sanitizeLostItemName(raw: unknown): string {
   if (typeof raw !== 'string') return '';
   return raw.replace(/[\r\n\t]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+}
+
+/**
+ * Detects legacy auto-generated placeholder item names (e.g. `失物 1`, `物品一`, `失物 1-1-1`,
+ * `Lost Item 1`, or bare item code `#1-1-1`) so they can be automatically upgraded to
+ * meaningful subcategory labels like `學生證`, `水壺`, `眼鏡`, etc.
+ */
+export function isGenericPlaceholderItemName(raw: unknown): boolean {
+  const clean = sanitizeLostItemName(raw);
+  if (!clean) return true;
+  if (/^(?:失物|物品|遺失物)\s*(?:[#＃]?\d+(?:-\d+)*|[一二三四五六七八九十百零]+)$/.test(clean)) {
+    return true;
+  }
+  if (/^Lost\s*Item\s*#?\d+(?:-\d+)*$/i.test(clean)) {
+    return true;
+  }
+  if (/^[#＃]?\d+\s*-\s*\d+\s*-\s*\d+$/.test(clean)) {
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Derives a clean, human-readable default item name from the decoded category/subcategory
+ * (e.g. `（一）學生證` -> `學生證`, `（一）水壺` -> `水壺`, `（五）其他` -> `貴重物品（其他）`).
+ */
+export function deriveDefaultItemName(
+  mainCategory: string,
+  subCategory: string,
+  itemId?: string
+): string {
+  const cleanSub = sanitizeLostItemName(subCategory)
+    .replace(/^[（(]\s*[一二三四五六七八九十百零\d]+\s*[）)]\s*/u, '')
+    .trim();
+  const cleanMain = sanitizeLostItemName(mainCategory);
+
+  if (cleanSub && !/^未細分/.test(cleanSub)) {
+    if (cleanSub === '其他') {
+      return cleanMain && !/^未分類/.test(cleanMain) ? `${cleanMain}（其他）` : '其他失物';
+    }
+    return cleanSub;
+  }
+
+  if (cleanMain && !/^未分類/.test(cleanMain)) {
+    return cleanMain;
+  }
+
+  const normalized = sanitizeLostItemName(itemId);
+  return normalized ? `遺失物 ${normalized}` : '遺失物';
+}
+
+/**
+ * Returns the item's custom name if set; otherwise automatically upgrades empty or legacy
+ * placeholder names (`失物 1`, `物品一`, etc.) to the clean subcategory name (`學生證`, etc.).
+ */
+export function resolveItemDisplayName(
+  item: Pick<LostItem, 'id' | 'name' | 'mainCategory' | 'subCategory'>
+): string {
+  const clean = sanitizeLostItemName(item.name);
+  if (clean && !isGenericPlaceholderItemName(clean)) {
+    return clean;
+  }
+  const decoded = decodeItemCode(item.id);
+  return deriveDefaultItemName(
+    decoded?.mainCategory || item.mainCategory,
+    decoded?.subCategory || item.subCategory,
+    decoded?.normalizedId || item.id
+  );
 }
 
 /**
@@ -667,7 +741,7 @@ export function buildColumnsBDWritebackPayload(
       const subCategory = decoded?.subCategory || it.subCategory;
       const itemSeq = decoded?.itemSeq || it.itemSeq;
       const cleanName = sanitizeLostItemName(it.name);
-      const isDefaultPlaceholder = /^失物\s*[\d-]+$/.test(cleanName);
+      const isDefaultPlaceholder = isGenericPlaceholderItemName(cleanName);
       return {
         id: decoded?.normalizedId || it.id,
         sheetRow: it.sheetRow,
@@ -764,9 +838,33 @@ function mergeMatchedItem(prev: LostItem, inc: LostItem, nowIso: string): LostIt
       ? { ...(prev.extraColumns ?? {}), ...(inc.extraColumns ?? {}) }
       : undefined;
 
-  // Preserve existing user-friendly name unless incoming explicitly provided a non-default name
-  const incomingIsDefaultName = /^失物\s*\d+$/.test(inc.name);
-  const mergedName = !incomingIsDefaultName ? inc.name : prev.name || inc.name;
+  // Preserve existing custom name unless incoming explicitly provided a custom non-default name;
+  // automatically upgrade legacy placeholders (`失物 1`, `物品一`) to clean subcategory names (`學生證`).
+  const resolvedMain =
+    inc.mainCategory && inc.mainCategory !== '未分類'
+      ? inc.mainCategory
+      : prev.mainCategory;
+  const resolvedSub =
+    inc.subCategory && inc.subCategory !== '未細分'
+      ? inc.subCategory
+      : prev.subCategory;
+  const defaultDerivedName = deriveDefaultItemName(resolvedMain, resolvedSub, inc.id || prev.id);
+  const incClean = sanitizeLostItemName(inc.name);
+  const prevClean = sanitizeLostItemName(prev.name);
+  const incIsPlaceholder = isGenericPlaceholderItemName(incClean);
+  const prevIsPlaceholder = isGenericPlaceholderItemName(prevClean);
+  const incIsCustom = !incIsPlaceholder && incClean !== defaultDerivedName;
+  const prevIsCustom = !prevIsPlaceholder && prevClean !== defaultDerivedName;
+
+  const mergedName = incIsCustom
+    ? incClean
+    : prevIsCustom
+      ? prevClean
+      : !incIsPlaceholder
+        ? incClean
+        : !prevIsPlaceholder
+          ? prevClean
+          : defaultDerivedName;
 
   return {
     ...prev,
@@ -774,14 +872,8 @@ function mergeMatchedItem(prev: LostItem, inc: LostItem, nowIso: string): LostIt
     name: mergedName,
     imageUrl: inc.imageUrl || prev.imageUrl,
     notes: inc.notes || prev.notes,
-    mainCategory:
-      inc.mainCategory && inc.mainCategory !== '未分類'
-        ? inc.mainCategory
-        : prev.mainCategory,
-    subCategory:
-      inc.subCategory && inc.subCategory !== '未細分'
-        ? inc.subCategory
-        : prev.subCategory,
+    mainCategory: resolvedMain,
+    subCategory: resolvedSub,
     mainCategoryCode: inc.mainCategoryCode || prev.mainCategoryCode,
     subCategoryCode: inc.subCategoryCode || prev.subCategoryCode,
     itemSeq: inc.itemSeq || prev.itemSeq,

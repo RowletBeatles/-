@@ -1,10 +1,12 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import {
   Calendar,
+  Check,
   CheckCircle2,
   ExternalLink,
   Mail,
   ShieldAlert,
+  Tag,
   X,
 } from 'lucide-react';
 import { DEFAULT_TEACHER_EMAIL } from '../data/seedItems';
@@ -25,11 +27,14 @@ import {
   PICKUP_SLOTS,
   PICKUP_SLOT_TIMES,
   buildGoogleCalendarLink,
+  deriveDefaultItemName,
   deriveStudentCampusEmail,
   getFirstAvailableReservationDate,
   getMaxReservationDate,
   getMinReservationDate,
   isActiveReservation,
+  resolveItemDisplayName,
+  sanitizeLostItemName,
   validateReservationInput,
 } from '../utils/lostFoundLogic';
 import { useI18n } from './I18nContext';
@@ -49,6 +54,11 @@ interface ItemDetailModalProps {
   existingReservations?: ReservationEntry[];
   onReservationCreated: (entry: ReservationEntry) => void;
   onOpenSheetsSettings?: () => void;
+  canRename?: boolean;
+  onRenameItem?: (
+    item: LostItem,
+    newName: string
+  ) => Promise<{ sheetUpdated: boolean; message: string }>;
 }
 
 export function ItemDetailModal({
@@ -62,6 +72,8 @@ export function ItemDetailModal({
   existingReservations = [],
   onReservationCreated,
   onOpenSheetsSettings,
+  canRename = false,
+  onRenameItem,
 }: ItemDetailModalProps) {
   const { lang, tx } = useI18n();
   const [imgFailed, setImgFailed] = useState(false);
@@ -78,6 +90,13 @@ export function ItemDetailModal({
   const [pickupDate, setPickupDate] = useState(defaultAvailableDate);
   const [pickupSlot, setPickupSlot] = useState<PickupSlot>('上午大下課');
   const [submitting, setSubmitting] = useState(false);
+  const [renaming, setRenaming] = useState(false);
+  const [renameDraft, setRenameDraft] = useState('');
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameStatus, setRenameStatus] = useState<{
+    kind: 'success' | 'info' | 'error';
+    text: string;
+  } | null>(null);
   const [feedback, setFeedback] = useState<{
     kind: 'success' | 'warning' | 'error';
     message: string;
@@ -88,6 +107,9 @@ export function ItemDetailModal({
   useEffect(() => {
     setImgFailed(false);
     setFeedback(null);
+    setRenaming(false);
+    setRenameDraft('');
+    setRenameStatus(null);
     setStudentName('');
     setStudentId('');
     setPickupDate(getFirstAvailableReservationDate(unavailableRules) ?? '');
@@ -107,12 +129,46 @@ export function ItemDetailModal({
 
   const isValuable = item.mainCategoryCode === 1 || item.mainCategory === '貴重物品';
   const resolvedTeacherEmail = teacherEmail?.trim() || DEFAULT_TEACHER_EMAIL;
-  const displayName = formatLocalizedItemName(item.name, lang);
+  const resolvedZhName = resolveItemDisplayName(item);
+  const defaultCategoryName = deriveDefaultItemName(item.mainCategory, item.subCategory, item.id);
+  const displayName = formatLocalizedItemName(resolvedZhName, lang);
   const displayMain = translateMainCategory(item.mainCategory, lang);
   const displaySub = translateSubCategory(item.subCategory, lang);
   const derivedStudentEmail = deriveStudentCampusEmail(studentId);
   const hasTypedStudentId = studentId.trim().length > 0;
   const activeReservations = existingReservations.filter(isActiveReservation);
+
+  const handleSaveInlineRename = async () => {
+    if (!onRenameItem || renameBusy) return;
+    const clean = sanitizeLostItemName(renameDraft);
+    if (!clean) {
+      setRenameStatus({
+        kind: 'error',
+        text: tx('請輸入有效的失物名稱（1～80 字）。', 'Please enter a valid item name (1–80 chars).'),
+      });
+      return;
+    }
+    setRenameBusy(true);
+    setRenameStatus(null);
+    try {
+      const res = await onRenameItem(item, clean);
+      setRenameStatus({
+        kind: res.sheetUpdated ? 'success' : 'info',
+        text: res.message,
+      });
+      setRenaming(false);
+    } catch (err) {
+      setRenameStatus({
+        kind: 'error',
+        text:
+          err instanceof Error
+            ? err.message
+            : tx('更新失物名稱失敗，請稍後再試。', 'Failed to rename item.'),
+      });
+    } finally {
+      setRenameBusy(false);
+    }
+  };
 
   const handleSubmitReservation = async (e: FormEvent) => {
     e.preventDefault();
@@ -366,12 +422,103 @@ export function ItemDetailModal({
           </div>
 
           <div className="mt-5">
-            <h2
-              id="item-detail-title"
-              className="text-2xl font-bold tracking-tight text-[#151C50]"
-            >
-              {displayName}
-            </h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2
+                id="item-detail-title"
+                className="text-2xl font-bold tracking-tight text-[#151C50]"
+              >
+                {displayName}
+              </h2>
+              {canRename && onRenameItem && !renaming && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRenameDraft(resolvedZhName);
+                    setRenameStatus(null);
+                    setRenaming(true);
+                  }}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#B8DCDD] bg-[#E6F4F4] px-2.5 py-1 text-xs font-semibold text-[#00666A] transition-colors hover:border-[#00868B] hover:bg-[#D5ECEC]"
+                >
+                  <Tag className="h-3.5 w-3.5" />
+                  <span>{tx('修改名稱', 'Rename')}</span>
+                </button>
+              )}
+            </div>
+
+            {canRename && onRenameItem && renaming && (
+              <div className="mt-3 space-y-2 rounded-xl border border-[#D6D1E4] bg-[#F8F7FA] p-3">
+                <div className="flex items-center gap-2">
+                  <input
+                    type="text"
+                    maxLength={80}
+                    autoFocus
+                    value={renameDraft}
+                    disabled={renameBusy}
+                    onChange={(e) => setRenameDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        void handleSaveInlineRename();
+                      } else if (e.key === 'Escape') {
+                        e.preventDefault();
+                        setRenaming(false);
+                      }
+                    }}
+                    placeholder={tx(
+                      `輸入新名稱（例如：${defaultCategoryName}）`,
+                      `Enter item name (e.g. ${defaultCategoryName})`
+                    )}
+                    className="h-9 flex-1 rounded-lg border border-[#C9B7D4] bg-white px-3 text-sm text-[#202331] focus:border-[#69056E] focus:outline-none focus:ring-2 focus:ring-[#69056E]/20"
+                  />
+                  <button
+                    type="button"
+                    disabled={renameBusy}
+                    onClick={() => void handleSaveInlineRename()}
+                    className="inline-flex h-9 shrink-0 items-center gap-1 rounded-lg bg-[#69056E] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#4E0352] disabled:opacity-50"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                    <span>{renameBusy ? tx('儲存中…', 'Saving…') : tx('儲存名稱', 'Save')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={renameBusy}
+                    onClick={() => setRenaming(false)}
+                    className="inline-flex h-9 shrink-0 items-center justify-center rounded-lg border border-[#D6D1E4] bg-white px-2.5 text-xs font-semibold text-[#575C74] hover:bg-[#EFEEF4]"
+                  >
+                    {tx('取消', 'Cancel')}
+                  </button>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[#575C74]">
+                  <span>{tx('快速套用分類名：', 'Quick fill:')}</span>
+                  <button
+                    type="button"
+                    disabled={renameBusy}
+                    onClick={() => setRenameDraft(defaultCategoryName)}
+                    className="rounded-md border border-[#D6D1E4] bg-white px-2 py-0.5 font-semibold text-[#151C50] transition-colors hover:border-[#00868B] hover:text-[#00868B]"
+                  >
+                    {defaultCategoryName}
+                  </button>
+                  <span className="text-[#6F748C]">
+                    {tx('（儲存後將自動同步雲端並回寫 Google Sheets）', '(Auto-syncs to cloud & Google Sheets)')}
+                  </span>
+                </div>
+              </div>
+            )}
+
+            {renameStatus && (
+              <div
+                role="status"
+                className={`mt-2.5 rounded-lg border px-3 py-2 text-xs font-medium ${
+                  renameStatus.kind === 'success'
+                    ? 'border-[#B9DCC8] bg-[#EFF8F3] text-[#1F5C3A]'
+                    : renameStatus.kind === 'error'
+                      ? 'border-[#DFB7C8] bg-[#F9ECF2] text-[#800D40]'
+                      : 'border-[#E2DFEB] bg-[#F8F7FA] text-[#575C74]'
+                }`}
+              >
+                {renameStatus.text}
+              </div>
+            )}
 
             <dl className="mt-4 grid grid-cols-1 gap-3 border-t border-[#ECE9F2] pt-4 text-sm sm:grid-cols-3">
               <div>

@@ -25,10 +25,6 @@ import {
   DEFAULT_TEACHER_EMAIL,
 } from './src/data/seedItems.ts';
 import { AdminAuthManager, extractBearerToken } from './src/utils/adminAuth.ts';
-import {
-  verifyFirebaseAdminToken,
-  type FirebaseProjectConfig,
-} from './src/utils/firebaseTokenVerifier.ts';
 import type { UnavailableDateRule } from './src/types.ts';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -261,36 +257,10 @@ function isGoogleLoginRedirect(finalUrl: string): boolean {
 }
 
 const app = express();
+app.set('trust proxy', 1);
 app.use(express.json({ limit: '6mb' }));
 
 const adminAuth = new AdminAuthManager();
-
-function loadFirebaseProjectConfig(): FirebaseProjectConfig | null {
-  try {
-    const cfgPath = path.resolve(__dirname, 'firebase-applet-config.json');
-    if (!fs.existsSync(cfgPath)) return null;
-    const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
-      projectId?: string;
-      firestoreDatabaseId?: string;
-    };
-    if (
-      typeof raw.projectId === 'string' &&
-      raw.projectId.trim() &&
-      typeof raw.firestoreDatabaseId === 'string' &&
-      raw.firestoreDatabaseId.trim()
-    ) {
-      return {
-        projectId: raw.projectId.trim(),
-        firestoreDatabaseId: raw.firestoreDatabaseId.trim(),
-      };
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
-
-const firebaseProjectConfig = loadFirebaseProjectConfig();
 
 function getClientIp(req: Request): string {
   const xff = req.headers['x-forwarded-for'];
@@ -308,7 +278,7 @@ function requireAdminAuth(req: Request, res: Response, next: () => void): void {
     res.status(401).json({
       ok: false,
       code: 'ADMIN_AUTH_REQUIRED',
-      error: '管理員驗證已逾時或尚未登入，請重新進行管理員身份驗證。',
+      error: '管理員驗證已逾時或尚未登入，請重新輸入鑰匙金庫密碼。',
     });
     return;
   }
@@ -321,70 +291,92 @@ app.get('/api/admin/auth/status', (req: Request, res: Response) => {
   const verified = adminAuth.verifyToken(token);
   res.json({
     ok: true,
-    mode: 'firebase-only',
-    passcodeEnabled: false,
-    firebaseConfigured: Boolean(firebaseProjectConfig),
+    mode: adminAuth.getCredentialMode(),
+    googleLoginEnabled: false,
+    passcodeEnabled: true,
     authenticated: Boolean(verified),
     expiresAt: verified?.exp ?? null,
   });
 });
 
-app.post('/api/admin/auth/firebase-exchange', async (req: Request, res: Response) => {
+app.post('/api/admin/auth/firebase-exchange', (_req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  if (!firebaseProjectConfig) {
-    res.status(503).json({
-      ok: false,
-      code: 'FIREBASE_NOT_CONFIGURED',
-      error: '伺服器尚未完成 Firebase 專案設定。',
-    });
-    return;
-  }
-
-  const idToken = req.body?.idToken;
-  const verified = await verifyFirebaseAdminToken(idToken, firebaseProjectConfig);
-  if (!verified.ok) {
-    res.status(verified.status).json({
-      ok: false,
-      code: verified.code,
-      error: verified.error,
-    });
-    return;
-  }
-
-  const issued = adminAuth.issueToken();
-  res.json({
-    ok: true,
-    token: issued.token,
-    expiresAt: issued.expiresAt,
-    mode: 'firebase',
-    admin: {
-      uid: verified.uid,
-      email: verified.email,
-      displayName: verified.displayName,
-      role: verified.role,
-    },
+  res.status(403).json({
+    ok: false,
+    code: 'GOOGLE_LOGIN_DISABLED',
+    error: '管理員 Google 帳號登入已關閉，請改用鑰匙金庫密碼登入。',
   });
 });
 
-const PASSCODE_DISABLED_RESPONSE = {
-  ok: false,
-  code: 'PASSCODE_DISABLED',
-  error: '管理員密碼登入功能已關閉，請使用授權的 Google 帳號登入。',
-};
-
-app.post('/api/admin/auth/setup', (_req: Request, res: Response) => {
+app.post('/api/admin/auth/setup', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.status(403).json(PASSCODE_DISABLED_RESPONSE);
+  const result = adminAuth.claimInitialPasscode(
+    req.body?.passcode,
+    req.body?.confirmPasscode
+  );
+  if (!result.ok) {
+    res.status(result.status).json({
+      ok: false,
+      code: result.code,
+      error: result.error,
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    token: result.token,
+    expiresAt: result.expiresAt,
+    mode: result.mode,
+  });
 });
 
-app.post('/api/admin/auth/login', (_req: Request, res: Response) => {
+app.post('/api/admin/auth/login', (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.status(403).json(PASSCODE_DISABLED_RESPONSE);
+  const result = adminAuth.login(req.body?.passcode, getClientIp(req));
+  if (!result.ok) {
+    res.status(result.status).json({
+      ok: false,
+      code: result.code,
+      error: result.error,
+      remainingAttempts: result.remainingAttempts,
+      retryAfterSec: result.retryAfterSeconds,
+      retryAfterSeconds: result.retryAfterSeconds,
+    });
+    return;
+  }
+  res.json({
+    ok: true,
+    token: result.token,
+    expiresAt: result.expiresAt,
+    mode: result.mode,
+  });
 });
 
-app.post('/api/admin/auth/change-passcode', requireAdminAuth, (_req: Request, res: Response) => {
+app.post('/api/admin/auth/change-passcode', requireAdminAuth, (req: Request, res: Response) => {
   res.setHeader('Cache-Control', 'no-store');
-  res.status(403).json(PASSCODE_DISABLED_RESPONSE);
+  const result = adminAuth.changeClaimedPasscode(
+    req.body?.currentPasscode,
+    req.body?.newPasscode,
+    req.body?.confirmPasscode
+  );
+  if (!result.ok) {
+    res.status(result.status).json({
+      ok: false,
+      code: result.code,
+      error: result.error,
+    });
+    return;
+  }
+  const previousToken = extractBearerToken(req.headers.authorization);
+  if (previousToken) {
+    adminAuth.revokeToken(previousToken);
+  }
+  res.json({
+    ok: true,
+    token: result.token,
+    expiresAt: result.expiresAt,
+    mode: adminAuth.getCredentialMode(),
+  });
 });
 
 app.post('/api/admin/auth/logout', (req: Request, res: Response) => {

@@ -27,6 +27,7 @@ import {
   deriveStudentCampusEmail,
   normalizeItemIdKey,
   normalizeStudentId,
+  resolveItemDisplayName,
 } from './lostFoundLogic';
 
 export interface PublicReservationLockDoc {
@@ -130,14 +131,22 @@ export async function fetchPublicCloudState(): Promise<PublicCloudStateSnapshot>
     itemsSnap.forEach((docSnap) => {
       const d = docSnap.data();
       if (typeof d.itemId !== 'string' || !d.itemId.trim()) return;
+      const mainCategory = typeof d.mainCategory === 'string' ? d.mainCategory : '未分類';
+      const subCategory = typeof d.subCategory === 'string' ? d.subCategory : '未細分';
+      const rawName = typeof d.name === 'string' ? d.name : '';
       catalogItems.push({
         id: d.itemId,
-        name: typeof d.name === 'string' && d.name.trim() ? d.name : d.itemId,
+        name: resolveItemDisplayName({
+          id: d.itemId,
+          name: rawName,
+          mainCategory,
+          subCategory,
+        }),
         mainCategoryCode: typeof d.mainCategoryCode === 'number' ? d.mainCategoryCode : 0,
         subCategoryCode: typeof d.subCategoryCode === 'number' ? d.subCategoryCode : 0,
         itemSeq: typeof d.itemSeq === 'number' ? d.itemSeq : 1,
-        mainCategory: typeof d.mainCategory === 'string' ? d.mainCategory : '未分類',
-        subCategory: typeof d.subCategory === 'string' ? d.subCategory : '未細分',
+        mainCategory,
+        subCategory,
         imageUrl: typeof d.imageUrl === 'string' && d.imageUrl.trim() ? d.imageUrl : undefined,
         notes: typeof d.notes === 'string' && d.notes.trim() ? d.notes : undefined,
         listedAt: typeof d.listedAt === 'string' ? d.listedAt : timestampToIso(d.updatedAt),

@@ -6,6 +6,7 @@ import {
   Download,
   ExternalLink,
   FileSpreadsheet,
+  KeyRound,
   LogOut,
   RefreshCw,
   RotateCcw,
@@ -61,9 +62,12 @@ import {
 } from './KcisMotion';
 import { OrcaMascotSvg } from './OrcaMascot';
 import { AdminAccessPanel } from './AdminAccessPanel';
+import {
+  AdminChangePasscodeModal,
+  type VaultCredentialMode,
+} from './AdminAuthGate';
 import { AdminItemEditorPanel } from './AdminItemEditorPanel';
 import { AdminStatsReportPanel } from './AdminStatsReportPanel';
-import type { VerifiedAdminIdentity } from '../utils/firebaseAdminLogic';
 import { translateMainCategory, translateSubCategory } from '../utils/i18n';
 
 export type AdminModalTab =
@@ -118,7 +122,9 @@ interface SheetsAndLogsModalProps {
   ) => void;
   onResetConnectionSettings: () => void;
   adminToken?: string;
-  currentAdmin?: VerifiedAdminIdentity | null;
+  adminCredentialMode?: VaultCredentialMode;
+  adminExpiresAt?: number | null;
+  onAdminTokenRotated?: (token: string, expiresAt: number) => void;
   onAdminLogout?: () => void;
   onAdminUnauthorized?: () => void;
 }
@@ -170,13 +176,16 @@ export function SheetsAndLogsModal({
   onApplyImportedItems,
   onResetConnectionSettings,
   adminToken,
-  currentAdmin,
+  adminCredentialMode,
+  adminExpiresAt,
+  onAdminTokenRotated,
   onAdminLogout,
   onAdminUnauthorized,
 }: SheetsAndLogsModalProps) {
   const { lang, tx } = useI18n();
   const { reducedMotion, toggleReducedMotion } = useMotionPreferences();
   const [tab, setTab] = useState<AdminModalTab>(initialTab);
+  const [changePasscodeOpen, setChangePasscodeOpen] = useState(false);
   const [csvUrl, setCsvUrl] = useState(sheetsConfig.csvUrl);
   const [appsScriptUrl, setAppsScriptUrl] = useState(sheetsConfig.appsScriptUrl);
   const [teacherEmail, setTeacherEmail] = useState(
@@ -785,7 +794,7 @@ export function SheetsAndLogsModal({
     },
     { id: 'stats' as const, label: tx('統計報表', 'Statistics') },
     { id: 'logs' as const, label: tx('搜尋紀錄', 'Search Logs') },
-    { id: 'access' as const, label: tx('管理員權限', 'Admin Access') },
+    { id: 'access' as const, label: tx('鑰匙金庫', 'Key Vault') },
     { id: 'plan' as const, label: tx('交接與說明', 'Handover') },
   ];
 
@@ -1544,7 +1553,17 @@ export function SheetsAndLogsModal({
             </div>
           )}
 
-          {tab === 'access' && <AdminAccessPanel currentAdmin={currentAdmin} />}
+          {tab === 'access' && (
+            <AdminAccessPanel
+              credentialMode={adminCredentialMode}
+              expiresAt={adminExpiresAt}
+              onOpenChangePasscode={
+                adminCredentialMode === 'claimed' && adminToken
+                  ? () => setChangePasscodeOpen(true)
+                  : undefined
+              }
+            />
+          )}
 
           {tab === 'plan' && (
             <div className="space-y-5 text-sm leading-relaxed text-[#202331]">
@@ -1624,17 +1643,13 @@ export function SheetsAndLogsModal({
                   </h1>
                   <span className="hidden items-center gap-1 rounded-md border border-[#D4AF37]/60 bg-[#69056E]/80 px-2 py-0.5 font-mono text-[10px] font-semibold text-[#EAD17C] sm:inline-flex">
                     <Shield className="h-3 w-3" />
-                    <span>
-                      {currentAdmin?.authProvider === 'firebase-google'
-                        ? currentAdmin.email
-                        : 'ADMIN'}
-                    </span>
+                    <span>{tx('鑰匙金庫', 'KEY VAULT')}</span>
                   </span>
                 </div>
                 <p className="hidden truncate text-[11px] text-[#C7C9DD] sm:block">
                   {tx(
-                    'Kang Chiao International School · 試算表連動、後台下架、預約管理與管理員權限控制台',
-                    'Kang Chiao International School · Sheets Sync, Delisting, Reservations & Admin Access Console'
+                    'Kang Chiao International School · 試算表連動、失物命名、後台下架與鑰匙金庫控制台',
+                    'Kang Chiao International School · Sheets Sync, Naming, Delisting & Key Vault Console'
                   )}
                 </p>
               </div>
@@ -1642,6 +1657,16 @@ export function SheetsAndLogsModal({
 
             <div className="flex shrink-0 items-center gap-2">
               <LanguageToggleButton />
+              {adminCredentialMode === 'claimed' && adminToken && onAdminTokenRotated && (
+                <button
+                  type="button"
+                  onClick={() => setChangePasscodeOpen(true)}
+                  className="hidden shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-[#D4AF37]/50 bg-white/10 px-2.5 py-1.5 text-xs font-semibold text-[#EAD17C] transition-colors hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D4AF37] sm:inline-flex"
+                >
+                  <KeyRound className="h-3.5 w-3.5" />
+                  <span>{tx('變更密碼', 'Passcode')}</span>
+                </button>
+              )}
               {onAdminLogout && (
                 <button
                   type="button"
@@ -1797,6 +1822,15 @@ export function SheetsAndLogsModal({
             </div>
           </div>
         </footer>
+        {adminToken && onAdminTokenRotated && (
+          <AdminChangePasscodeModal
+            open={changePasscodeOpen}
+            adminToken={adminToken}
+            onClose={() => setChangePasscodeOpen(false)}
+            onTokenRotated={onAdminTokenRotated}
+            onUnauthorized={onAdminUnauthorized}
+          />
+        )}
       </div>
     );
   }

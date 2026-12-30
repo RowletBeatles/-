@@ -32,8 +32,12 @@ test('Pickup slots and auto-generated item names translate cleanly', () => {
 
   assert.equal(formatLocalizedItemName('失物 1', 'en'), 'Lost Item 1');
   assert.equal(formatLocalizedItemName('失物 12', 'en'), 'Lost Item 12');
+  assert.equal(formatLocalizedItemName('學生證', 'en'), 'Student ID Card');
+  assert.equal(formatLocalizedItemName('水壺', 'en'), 'Water Bottle');
+  assert.equal(formatLocalizedItemName('貴重物品（其他）', 'en'), 'Valuables (Other)');
   assert.equal(formatLocalizedItemName('Blue Water Bottle', 'en'), 'Blue Water Bottle');
   assert.equal(formatLocalizedItemName('失物 1', 'zh'), '失物 1');
+  assert.equal(formatLocalizedItemName('學生證', 'zh'), '學生證');
 });
 
 test('Orca greetings, language storage normalization, and initial view mode parsing work', () => {
